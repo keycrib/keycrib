@@ -1,4 +1,4 @@
-module github.com/brandondkong/keymode
+module github.com/keycrib/keycrib
 
 go 1.26.1
 

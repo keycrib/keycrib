@@ -33,36 +33,36 @@ type Config struct {
 func Load() (*Config, error) {
 	loadDotenv(".env")
 
-	port, _ := strconv.Atoi(envOr("KEYMODE_PORT", "8080"))
-	expiryMinutes, _ := strconv.Atoi(envOr("KEYMODE_TOKEN_EXPIRY_MINUTES", "60"))
-	smtpPort, _ := strconv.Atoi(envOr("KEYMODE_SMTP_PORT", "587"))
+	port, _ := strconv.Atoi(envOr("KEYCRIB_PORT", "8080"))
+	expiryMinutes, _ := strconv.Atoi(envOr("KEYCRIB_TOKEN_EXPIRY_MINUTES", "60"))
+	smtpPort, _ := strconv.Atoi(envOr("KEYCRIB_SMTP_PORT", "587"))
 
 	cfg := &Config{
 		Port:            port,
-		DatabaseURL:     os.Getenv("KEYMODE_DATABASE_URL"),
-		DatabaseAdapter: envOr("KEYMODE_DATABASE_ADAPTER", "postgres"),
-		JWTSecret:       os.Getenv("KEYMODE_JWT_SECRET"),
+		DatabaseURL:     os.Getenv("KEYCRIB_DATABASE_URL"),
+		DatabaseAdapter: envOr("KEYCRIB_DATABASE_ADAPTER", "postgres"),
+		JWTSecret:       os.Getenv("KEYCRIB_JWT_SECRET"),
 		TokenExpiry:     time.Duration(expiryMinutes) * time.Minute,
-		LogLevel:        envOr("KEYMODE_LOG_LEVEL", "info"),
+		LogLevel:        envOr("KEYCRIB_LOG_LEVEL", "info"),
 
-		SMTPHost:     os.Getenv("KEYMODE_SMTP_HOST"),
+		SMTPHost:     os.Getenv("KEYCRIB_SMTP_HOST"),
 		SMTPPort:     smtpPort,
-		SMTPUsername: os.Getenv("KEYMODE_SMTP_USERNAME"),
-		SMTPPassword: os.Getenv("KEYMODE_SMTP_PASSWORD"),
-		SMTPFrom:     envOr("KEYMODE_SMTP_FROM", "noreply@keymode.dev"),
+		SMTPUsername: os.Getenv("KEYCRIB_SMTP_USERNAME"),
+		SMTPPassword: os.Getenv("KEYCRIB_SMTP_PASSWORD"),
+		SMTPFrom:     envOr("KEYCRIB_SMTP_FROM", "noreply@keycrib.dev"),
 
-		OAuthGoogleClientID:     os.Getenv("KEYMODE_OAUTH_GOOGLE_CLIENT_ID"),
-		OAuthGoogleClientSecret: os.Getenv("KEYMODE_OAUTH_GOOGLE_CLIENT_SECRET"),
-		OAuthGitHubClientID:     os.Getenv("KEYMODE_OAUTH_GITHUB_CLIENT_ID"),
-		OAuthGitHubClientSecret: os.Getenv("KEYMODE_OAUTH_GITHUB_CLIENT_SECRET"),
-		OAuthCallbackBaseURL:    envOr("KEYMODE_OAUTH_CALLBACK_BASE_URL", "http://localhost:8080"),
+		OAuthGoogleClientID:     os.Getenv("KEYCRIB_OAUTH_GOOGLE_CLIENT_ID"),
+		OAuthGoogleClientSecret: os.Getenv("KEYCRIB_OAUTH_GOOGLE_CLIENT_SECRET"),
+		OAuthGitHubClientID:     os.Getenv("KEYCRIB_OAUTH_GITHUB_CLIENT_ID"),
+		OAuthGitHubClientSecret: os.Getenv("KEYCRIB_OAUTH_GITHUB_CLIENT_SECRET"),
+		OAuthCallbackBaseURL:    envOr("KEYCRIB_OAUTH_CALLBACK_BASE_URL", "http://localhost:8080"),
 	}
 
 	if cfg.DatabaseURL == "" {
-		return nil, fmt.Errorf("KEYMODE_DATABASE_URL is required")
+		return nil, fmt.Errorf("KEYCRIB_DATABASE_URL is required")
 	}
 	if cfg.JWTSecret == "" {
-		return nil, fmt.Errorf("KEYMODE_JWT_SECRET is required")
+		return nil, fmt.Errorf("KEYCRIB_JWT_SECRET is required")
 	}
 
 	return cfg, nil

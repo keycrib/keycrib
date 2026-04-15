@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/pquerna/otp/totp"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
-	"github.com/brandondkong/keymode/pkg/adapter/mock"
+	"github.com/keycrib/keycrib/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/adapter/mock"
 )
 
 const (

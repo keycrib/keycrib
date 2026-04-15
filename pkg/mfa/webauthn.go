@@ -9,7 +9,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/adapter"
 )
 
 var (

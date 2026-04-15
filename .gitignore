@@ -1,5 +1,5 @@
 # Binaries
-/keymode
+/keycrib
 *.exe
 *.dll
 *.so
@@ -29,3 +29,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+*.db
+*.db-shm
+*.db-wal

@@ -13,28 +13,28 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/brandondkong/keymode/adapters/postgres"
-	"github.com/brandondkong/keymode/adapters/sqlite"
-	"github.com/brandondkong/keymode/internal/config"
-	"github.com/brandondkong/keymode/internal/server"
-	"github.com/brandondkong/keymode/pkg/adapter"
-	"github.com/brandondkong/keymode/pkg/auth"
-	"github.com/brandondkong/keymode/pkg/email"
-	"github.com/brandondkong/keymode/pkg/oauth"
-	"github.com/brandondkong/keymode/pkg/ratelimit"
+	"github.com/keycrib/keycrib/adapters/postgres"
+	"github.com/keycrib/keycrib/adapters/sqlite"
+	"github.com/keycrib/keycrib/internal/config"
+	"github.com/keycrib/keycrib/internal/server"
+	"github.com/keycrib/keycrib/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/auth"
+	"github.com/keycrib/keycrib/pkg/email"
+	"github.com/keycrib/keycrib/pkg/oauth"
+	"github.com/keycrib/keycrib/pkg/ratelimit"
 )
 
 var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: keymode <serve|migrate|seed|version>")
+		fmt.Fprintln(os.Stderr, "usage: keycrib <serve|migrate|seed|version>")
 		os.Exit(1)
 	}
 
 	switch os.Args[1] {
 	case "version":
-		fmt.Println("keymode", version)
+		fmt.Println("keycrib", version)
 	case "serve":
 		runServe()
 	case "migrate":
@@ -163,7 +163,7 @@ func runSeed() {
 	email, _ := reader.ReadString('\n')
 	email = strings.TrimSpace(email)
 	if email == "" {
-		email = "admin@keymode.local"
+		email = "admin@keycrib.local"
 	}
 
 	fmt.Print("Admin password: ")

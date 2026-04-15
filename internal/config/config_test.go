@@ -8,12 +8,12 @@ import (
 )
 
 func TestLoad_AllEnvVarsSet(t *testing.T) {
-	t.Setenv("KEYMODE_PORT", "9090")
-	t.Setenv("KEYMODE_DATABASE_URL", "postgres://localhost/keymode")
-	t.Setenv("KEYMODE_DATABASE_ADAPTER", "sqlite")
-	t.Setenv("KEYMODE_JWT_SECRET", "supersecret")
-	t.Setenv("KEYMODE_TOKEN_EXPIRY_MINUTES", "120")
-	t.Setenv("KEYMODE_LOG_LEVEL", "debug")
+	t.Setenv("KEYCRIB_PORT", "9090")
+	t.Setenv("KEYCRIB_DATABASE_URL", "postgres://localhost/keycrib")
+	t.Setenv("KEYCRIB_DATABASE_ADAPTER", "sqlite")
+	t.Setenv("KEYCRIB_JWT_SECRET", "supersecret")
+	t.Setenv("KEYCRIB_TOKEN_EXPIRY_MINUTES", "120")
+	t.Setenv("KEYCRIB_LOG_LEVEL", "debug")
 
 	cfg, err := Load()
 	if err != nil {
@@ -23,8 +23,8 @@ func TestLoad_AllEnvVarsSet(t *testing.T) {
 	if cfg.Port != 9090 {
 		t.Errorf("Port = %d, want 9090", cfg.Port)
 	}
-	if cfg.DatabaseURL != "postgres://localhost/keymode" {
-		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, "postgres://localhost/keymode")
+	if cfg.DatabaseURL != "postgres://localhost/keycrib" {
+		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, "postgres://localhost/keycrib")
 	}
 	if cfg.DatabaseAdapter != "sqlite" {
 		t.Errorf("DatabaseAdapter = %q, want %q", cfg.DatabaseAdapter, "sqlite")
@@ -41,8 +41,8 @@ func TestLoad_AllEnvVarsSet(t *testing.T) {
 }
 
 func TestLoad_Defaults(t *testing.T) {
-	t.Setenv("KEYMODE_DATABASE_URL", "postgres://localhost/keymode")
-	t.Setenv("KEYMODE_JWT_SECRET", "secret")
+	t.Setenv("KEYCRIB_DATABASE_URL", "postgres://localhost/keycrib")
+	t.Setenv("KEYCRIB_JWT_SECRET", "secret")
 
 	cfg, err := Load()
 	if err != nil {
@@ -64,26 +64,26 @@ func TestLoad_Defaults(t *testing.T) {
 }
 
 func TestLoad_MissingDatabaseURL(t *testing.T) {
-	t.Setenv("KEYMODE_JWT_SECRET", "secret")
+	t.Setenv("KEYCRIB_JWT_SECRET", "secret")
 
 	_, err := Load()
 	if err == nil {
-		t.Fatal("expected error for missing KEYMODE_DATABASE_URL")
+		t.Fatal("expected error for missing KEYCRIB_DATABASE_URL")
 	}
-	if got := err.Error(); got != "KEYMODE_DATABASE_URL is required" {
-		t.Errorf("error = %q, want %q", got, "KEYMODE_DATABASE_URL is required")
+	if got := err.Error(); got != "KEYCRIB_DATABASE_URL is required" {
+		t.Errorf("error = %q, want %q", got, "KEYCRIB_DATABASE_URL is required")
 	}
 }
 
 func TestLoad_MissingJWTSecret(t *testing.T) {
-	t.Setenv("KEYMODE_DATABASE_URL", "postgres://localhost/keymode")
+	t.Setenv("KEYCRIB_DATABASE_URL", "postgres://localhost/keycrib")
 
 	_, err := Load()
 	if err == nil {
-		t.Fatal("expected error for missing KEYMODE_JWT_SECRET")
+		t.Fatal("expected error for missing KEYCRIB_JWT_SECRET")
 	}
-	if got := err.Error(); got != "KEYMODE_JWT_SECRET is required" {
-		t.Errorf("error = %q, want %q", got, "KEYMODE_JWT_SECRET is required")
+	if got := err.Error(); got != "KEYCRIB_JWT_SECRET is required" {
+		t.Errorf("error = %q, want %q", got, "KEYCRIB_JWT_SECRET is required")
 	}
 }
 
@@ -91,7 +91,7 @@ func TestLoad_ReadsDotEnvFile(t *testing.T) {
 	dir := t.TempDir()
 	dotenv := filepath.Join(dir, ".env")
 	os.WriteFile(dotenv, []byte(
-		"KEYMODE_DATABASE_URL=sqlite://from-dotenv\nKEYMODE_JWT_SECRET=dotenv-secret\nKEYMODE_PORT=3000\n",
+		"KEYCRIB_DATABASE_URL=sqlite://from-dotenv\nKEYCRIB_JWT_SECRET=dotenv-secret\nKEYCRIB_PORT=3000\n",
 	), 0644)
 
 	origDir, _ := os.Getwd()
@@ -113,25 +113,25 @@ func TestLoad_ReadsDotEnvFile(t *testing.T) {
 	}
 
 	// Clean up env vars set by loadDotenv so they don't leak to other tests
-	os.Unsetenv("KEYMODE_DATABASE_URL")
-	os.Unsetenv("KEYMODE_JWT_SECRET")
-	os.Unsetenv("KEYMODE_PORT")
+	os.Unsetenv("KEYCRIB_DATABASE_URL")
+	os.Unsetenv("KEYCRIB_JWT_SECRET")
+	os.Unsetenv("KEYCRIB_PORT")
 }
 
 func TestLoad_EnvVarsPrecedeOverDotEnv(t *testing.T) {
 	dir := t.TempDir()
 	dotenv := filepath.Join(dir, ".env")
 	os.WriteFile(dotenv, []byte(
-		"KEYMODE_DATABASE_URL=from-dotenv\nKEYMODE_JWT_SECRET=dotenv-secret\nKEYMODE_PORT=3000\n",
+		"KEYCRIB_DATABASE_URL=from-dotenv\nKEYCRIB_JWT_SECRET=dotenv-secret\nKEYCRIB_PORT=3000\n",
 	), 0644)
 
 	origDir, _ := os.Getwd()
 	os.Chdir(dir)
 	t.Cleanup(func() { os.Chdir(origDir) })
 
-	t.Setenv("KEYMODE_DATABASE_URL", "from-env")
-	t.Setenv("KEYMODE_JWT_SECRET", "env-secret")
-	t.Setenv("KEYMODE_PORT", "5000")
+	t.Setenv("KEYCRIB_DATABASE_URL", "from-env")
+	t.Setenv("KEYCRIB_JWT_SECRET", "env-secret")
+	t.Setenv("KEYCRIB_PORT", "5000")
 
 	cfg, err := Load()
 	if err != nil {
@@ -151,10 +151,10 @@ func TestLoad_EnvVarsPrecedeOverDotEnv(t *testing.T) {
 func TestLoad_DotEnvCommentsAndBlankLines(t *testing.T) {
 	dir := t.TempDir()
 	content := `# This is a comment
-KEYMODE_DATABASE_URL=sqlite://test
+KEYCRIB_DATABASE_URL=sqlite://test
 
 # Another comment
-KEYMODE_JWT_SECRET=secret123
+KEYCRIB_JWT_SECRET=secret123
 
 `
 	os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644)
@@ -174,14 +174,14 @@ KEYMODE_JWT_SECRET=secret123
 		t.Errorf("JWTSecret = %q, want %q", cfg.JWTSecret, "secret123")
 	}
 
-	os.Unsetenv("KEYMODE_DATABASE_URL")
-	os.Unsetenv("KEYMODE_JWT_SECRET")
+	os.Unsetenv("KEYCRIB_DATABASE_URL")
+	os.Unsetenv("KEYCRIB_JWT_SECRET")
 }
 
 func TestLoad_DotEnvQuotedValues(t *testing.T) {
 	dir := t.TempDir()
-	content := `KEYMODE_DATABASE_URL="postgres://localhost/quoted"
-KEYMODE_JWT_SECRET='single-quoted-secret'
+	content := `KEYCRIB_DATABASE_URL="postgres://localhost/quoted"
+KEYCRIB_JWT_SECRET='single-quoted-secret'
 `
 	os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644)
 
@@ -200,6 +200,6 @@ KEYMODE_JWT_SECRET='single-quoted-secret'
 		t.Errorf("JWTSecret = %q, want %q", cfg.JWTSecret, "single-quoted-secret")
 	}
 
-	os.Unsetenv("KEYMODE_DATABASE_URL")
-	os.Unsetenv("KEYMODE_JWT_SECRET")
+	os.Unsetenv("KEYCRIB_DATABASE_URL")
+	os.Unsetenv("KEYCRIB_JWT_SECRET")
 }

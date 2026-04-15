@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/adapter"
 )
 
 var ErrNotFound = errors.New("not found")

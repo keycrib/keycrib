@@ -15,8 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
-	"github.com/brandondkong/keymode/pkg/auth"
+	"github.com/keycrib/keycrib/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/auth"
 )
 
 var (

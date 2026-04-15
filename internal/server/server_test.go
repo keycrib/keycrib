@@ -13,11 +13,11 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
-	"github.com/brandondkong/keymode/pkg/adapter/mock"
-	"github.com/brandondkong/keymode/pkg/auth"
-	"github.com/brandondkong/keymode/pkg/oauth"
-	"github.com/brandondkong/keymode/pkg/ratelimit"
+	"github.com/keycrib/keycrib/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/adapter/mock"
+	"github.com/keycrib/keycrib/pkg/auth"
+	"github.com/keycrib/keycrib/pkg/oauth"
+	"github.com/keycrib/keycrib/pkg/ratelimit"
 )
 
 const (

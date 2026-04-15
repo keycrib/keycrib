@@ -9,11 +9,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"github.com/brandondkong/keymode/internal/middleware"
-	"github.com/brandondkong/keymode/pkg/adapter"
-	"github.com/brandondkong/keymode/pkg/auth"
-	"github.com/brandondkong/keymode/pkg/oauth"
-	"github.com/brandondkong/keymode/pkg/ratelimit"
+	"github.com/keycrib/keycrib/internal/middleware"
+	"github.com/keycrib/keycrib/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/auth"
+	"github.com/keycrib/keycrib/pkg/oauth"
+	"github.com/keycrib/keycrib/pkg/ratelimit"
 )
 
 type Server struct {
@@ -44,7 +44,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) ListenAndServe(port int) error {
 	addr := fmt.Sprintf(":%d", port)
-	s.logger.Info("starting keymode server", "addr", addr)
+	s.logger.Info("starting keycrib server", "addr", addr)
 	return http.ListenAndServe(addr, s.router)
 }
 

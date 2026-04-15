@@ -9,7 +9,7 @@ import (
 )
 
 func TestGenerateTOTP(t *testing.T) {
-	issuer := "Keymode"
+	issuer := "Keycrib"
 	email := "test@example.com"
 
 	enrollment, err := GenerateTOTP(issuer, email)
@@ -43,7 +43,7 @@ func TestGenerateTOTP(t *testing.T) {
 }
 
 func TestValidateTOTP(t *testing.T) {
-	enrollment, err := GenerateTOTP("Keymode", "test@example.com")
+	enrollment, err := GenerateTOTP("Keycrib", "test@example.com")
 	if err != nil {
 		t.Fatalf("GenerateTOTP() returned error: %v", err)
 	}

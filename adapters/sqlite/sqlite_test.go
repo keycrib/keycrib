@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/adapter"
 )
 
 func newTestAdapter(t *testing.T) *Adapter {

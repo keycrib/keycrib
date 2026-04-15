@@ -9,7 +9,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/adapter"
 )
 
 type Adapter struct {

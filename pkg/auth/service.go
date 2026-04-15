@@ -12,9 +12,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"github.com/brandondkong/keymode/pkg/adapter"
-	"github.com/brandondkong/keymode/pkg/email"
-	"github.com/brandondkong/keymode/pkg/mfa"
+	"github.com/keycrib/keycrib/pkg/adapter"
+	"github.com/keycrib/keycrib/pkg/email"
+	"github.com/keycrib/keycrib/pkg/mfa"
 )
 
 var (
@@ -239,7 +239,7 @@ func (s *Service) EnrollTOTP(ctx context.Context, tenantID, userID string) (*mfa
 		return nil, ErrMFAAlreadyEnabled
 	}
 
-	enrollment, err := mfa.GenerateTOTP("Keymode", user.Email)
+	enrollment, err := mfa.GenerateTOTP("Keycrib", user.Email)
 	if err != nil {
 		return nil, err
 	}

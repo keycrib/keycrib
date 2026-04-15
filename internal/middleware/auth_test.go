@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brandondkong/keymode/pkg/adapter/mock"
-	"github.com/brandondkong/keymode/pkg/auth"
+	"github.com/keycrib/keycrib/pkg/adapter/mock"
+	"github.com/keycrib/keycrib/pkg/auth"
 )
 
 const testJWTSecret = "test-secret-key"
