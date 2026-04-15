@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/brandonkongwe/keymode/adapters/postgres"
-	"github.com/brandonkongwe/keymode/internal/config"
-	"github.com/brandonkongwe/keymode/internal/server"
-	"github.com/brandonkongwe/keymode/pkg/auth"
+	"github.com/brandondkong/keymode/adapters/postgres"
+	"github.com/brandondkong/keymode/adapters/sqlite"
+	"github.com/brandondkong/keymode/internal/config"
+	"github.com/brandondkong/keymode/internal/server"
+	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/brandondkong/keymode/pkg/auth"
 )
 
 var version = "dev"
@@ -82,11 +84,13 @@ func runMigrate() {
 	logger.Info("migration completed successfully")
 }
 
-func newStore(cfg *config.Config) (*postgres.Adapter, error) {
+func newStore(cfg *config.Config) (adapter.StorageAdapter, error) {
 	switch cfg.DatabaseAdapter {
 	case "postgres":
 		return postgres.New(context.Background(), cfg.DatabaseURL)
+	case "sqlite":
+		return sqlite.New(cfg.DatabaseURL)
 	default:
-		return nil, fmt.Errorf("unsupported adapter: %s (available: postgres)", cfg.DatabaseAdapter)
+		return nil, fmt.Errorf("unsupported adapter: %s (available: postgres, sqlite)", cfg.DatabaseAdapter)
 	}
 }
