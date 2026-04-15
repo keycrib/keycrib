@@ -32,10 +32,13 @@ type Tenant struct {
 }
 
 type TenantSettings struct {
-	MFARequired       bool     `json:"mfa_required"`
-	AllowedMFAMethods []string `json:"allowed_mfa_methods,omitempty"`
-	SessionMaxAge     int      `json:"session_max_age_seconds"`
-	AllowSignup       bool     `json:"allow_signup"`
+	MFARequired            bool     `json:"mfa_required"`
+	AllowedMFAMethods      []string `json:"allowed_mfa_methods,omitempty"`
+	SessionMaxAge          int      `json:"session_max_age_seconds"`
+	AllowSignup            bool     `json:"allow_signup"`
+	LoginRateLimit         int      `json:"login_rate_limit,omitempty"`
+	RegisterRateLimit      int      `json:"register_rate_limit,omitempty"`
+	PasswordResetRateLimit int      `json:"password_reset_rate_limit,omitempty"`
 }
 
 type Session struct {
