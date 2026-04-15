@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/brandondkong/keymode/pkg/mfa"
 )
 
 var (
@@ -18,12 +19,16 @@ var (
 	ErrUserNotFound       = errors.New("user not found")
 	ErrUserDisabled       = errors.New("user account is disabled")
 	ErrInvalidToken       = errors.New("invalid or expired token")
+	ErrMFAAlreadyEnabled  = errors.New("mfa is already enabled")
+	ErrMFANotEnabled      = errors.New("mfa is not enabled")
+	ErrInvalidMFACode     = errors.New("invalid mfa code")
 )
 
 type TokenClaims struct {
 	jwt.RegisteredClaims
-	TenantID string   `json:"tenant_id"`
-	Roles    []string `json:"roles,omitempty"`
+	TenantID     string   `json:"tenant_id"`
+	Roles        []string `json:"roles,omitempty"`
+	MFAChallenge bool     `json:"mfa_challenge,omitempty"`
 }
 
 type LoginResult struct {
@@ -101,6 +106,10 @@ func (s *Service) Login(ctx context.Context, tenantID, email, password, ipAddres
 	}
 
 	if user.MFAEnabled {
+		challengeToken, err := s.issueMFAChallengeToken(user)
+		if err != nil {
+			return nil, err
+		}
 		_ = s.store.LogAudit(ctx, &adapter.AuditEntry{
 			ID:        uuid.NewString(),
 			TenantID:  tenantID,
@@ -110,7 +119,7 @@ func (s *Service) Login(ctx context.Context, tenantID, email, password, ipAddres
 			IPAddress: ipAddress,
 			CreatedAt: time.Now().UTC(),
 		})
-		return &LoginResult{User: user, MFARequired: true}, nil
+		return &LoginResult{Token: challengeToken, User: user, MFARequired: true}, nil
 	}
 
 	return s.issueSession(ctx, user, ipAddress, userAgent)
@@ -190,4 +199,109 @@ func (s *Service) issueSession(ctx context.Context, user *adapter.User, ipAddres
 		User:      user,
 		SessionID: session.ID,
 	}, nil
+}
+
+func (s *Service) EnrollTOTP(ctx context.Context, tenantID, userID string) (*mfa.TOTPEnrollment, error) {
+	user, err := s.store.GetUserByID(ctx, tenantID, userID)
+	if err != nil {
+		return nil, ErrUserNotFound
+	}
+	if user.MFAEnabled {
+		return nil, ErrMFAAlreadyEnabled
+	}
+
+	enrollment, err := mfa.GenerateTOTP("Keymode", user.Email)
+	if err != nil {
+		return nil, err
+	}
+
+	user.MFASecret = enrollment.Secret
+	user.UpdatedAt = time.Now().UTC()
+	if err := s.store.UpdateUser(ctx, user); err != nil {
+		return nil, err
+	}
+
+	return enrollment, nil
+}
+
+func (s *Service) ConfirmTOTP(ctx context.Context, tenantID, userID, code string) error {
+	user, err := s.store.GetUserByID(ctx, tenantID, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+	if user.MFAEnabled {
+		return ErrMFAAlreadyEnabled
+	}
+	if user.MFASecret == "" {
+		return ErrMFANotEnabled
+	}
+
+	if !mfa.ValidateTOTP(code, user.MFASecret) {
+		return ErrInvalidMFACode
+	}
+
+	user.MFAEnabled = true
+	user.UpdatedAt = time.Now().UTC()
+	if err := s.store.UpdateUser(ctx, user); err != nil {
+		return err
+	}
+
+	_ = s.store.LogAudit(ctx, &adapter.AuditEntry{
+		ID:        uuid.NewString(),
+		TenantID:  tenantID,
+		UserID:    userID,
+		Action:    "user.mfa_enabled",
+		Resource:  "user",
+		CreatedAt: time.Now().UTC(),
+	})
+
+	return nil
+}
+
+func (s *Service) VerifyMFA(ctx context.Context, challengeToken, code, ipAddress, userAgent string) (*LoginResult, error) {
+	claims, err := s.ValidateToken(challengeToken)
+	if err != nil {
+		return nil, ErrInvalidToken
+	}
+	if !claims.MFAChallenge {
+		return nil, ErrInvalidToken
+	}
+
+	user, err := s.store.GetUserByID(ctx, claims.TenantID, claims.Subject)
+	if err != nil {
+		return nil, ErrUserNotFound
+	}
+
+	if !mfa.ValidateTOTP(code, user.MFASecret) {
+		return nil, ErrInvalidMFACode
+	}
+
+	_ = s.store.LogAudit(ctx, &adapter.AuditEntry{
+		ID:        uuid.NewString(),
+		TenantID:  user.TenantID,
+		UserID:    user.ID,
+		Action:    "user.mfa_verified",
+		Resource:  "session",
+		IPAddress: ipAddress,
+		CreatedAt: time.Now().UTC(),
+	})
+
+	return s.issueSession(ctx, user, ipAddress, userAgent)
+}
+
+func (s *Service) issueMFAChallengeToken(user *adapter.User) (string, error) {
+	now := time.Now().UTC()
+	claims := &TokenClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   user.ID,
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(5 * time.Minute)),
+			ID:        uuid.NewString(),
+		},
+		TenantID:     user.TenantID,
+		MFAChallenge: true,
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(s.jwtSecret)
 }
