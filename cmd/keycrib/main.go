@@ -13,6 +13,11 @@ import (
 
 	"github.com/google/uuid"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+
+	awsdynamo "github.com/keycrib/keycrib/adapters/dynamodb"
+	"github.com/keycrib/keycrib/adapters/mongodb"
+	"github.com/keycrib/keycrib/adapters/mysql"
 	"github.com/keycrib/keycrib/adapters/postgres"
 	"github.com/keycrib/keycrib/adapters/sqlite"
 	"github.com/keycrib/keycrib/internal/config"
@@ -195,7 +200,24 @@ func newStore(cfg *config.Config) (adapter.StorageAdapter, error) {
 		return postgres.New(context.Background(), cfg.DatabaseURL)
 	case "sqlite":
 		return sqlite.New(cfg.DatabaseURL)
+	case "mysql":
+		return mysql.New(cfg.DatabaseURL)
+	case "mongodb":
+		return mongodb.New(cfg.DatabaseURL, envOr("KEYCRIB_MONGODB_DATABASE", "keycrib"))
+	case "dynamodb":
+		awsCfg, err := awsconfig.LoadDefaultConfig(context.Background())
+		if err != nil {
+			return nil, fmt.Errorf("dynamodb: load aws config: %w", err)
+		}
+		return awsdynamo.New(awsCfg, envOr("KEYCRIB_DYNAMODB_TABLE_PREFIX", "keycrib")), nil
 	default:
-		return nil, fmt.Errorf("unsupported adapter: %s (available: postgres, sqlite)", cfg.DatabaseAdapter)
+		return nil, fmt.Errorf("unsupported adapter: %s (available: postgres, sqlite, mysql, mongodb, dynamodb)", cfg.DatabaseAdapter)
 	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
