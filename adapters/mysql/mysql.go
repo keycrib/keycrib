@@ -481,7 +481,9 @@ func (a *Adapter) scanUser(row *sql.Row) (*adapter.User, error) {
 		return nil, err
 	}
 	if meta != nil {
-		json.Unmarshal(meta, &u.Metadata)
+		if err := json.Unmarshal(meta, &u.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	return u, nil
 }
@@ -496,7 +498,9 @@ func (a *Adapter) scanUserRows(rows *sql.Rows) (*adapter.User, error) {
 		return nil, err
 	}
 	if meta != nil {
-		json.Unmarshal(meta, &u.Metadata)
+		if err := json.Unmarshal(meta, &u.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	return u, nil
 }
@@ -509,10 +513,14 @@ func (a *Adapter) scanTenant(row *sql.Row) (*adapter.Tenant, error) {
 		return nil, err
 	}
 	if settings != nil {
-		json.Unmarshal(settings, &t.Settings)
+		if err := json.Unmarshal(settings, &t.Settings); err != nil {
+			return nil, err
+		}
 	}
 	if meta != nil {
-		json.Unmarshal(meta, &t.Metadata)
+		if err := json.Unmarshal(meta, &t.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	return t, nil
 }
@@ -525,10 +533,14 @@ func (a *Adapter) scanTenantRows(rows *sql.Rows) (*adapter.Tenant, error) {
 		return nil, err
 	}
 	if settings != nil {
-		json.Unmarshal(settings, &t.Settings)
+		if err := json.Unmarshal(settings, &t.Settings); err != nil {
+			return nil, err
+		}
 	}
 	if meta != nil {
-		json.Unmarshal(meta, &t.Metadata)
+		if err := json.Unmarshal(meta, &t.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	return t, nil
 }

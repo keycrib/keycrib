@@ -518,7 +518,9 @@ func (a *Adapter) scanUser(row *sql.Row) (*adapter.User, error) {
 		return nil, err
 	}
 	if meta != "" {
-		json.Unmarshal([]byte(meta), &u.Metadata)
+		if err := json.Unmarshal([]byte(meta), &u.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
 	u.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
@@ -535,7 +537,9 @@ func (a *Adapter) scanUserRows(rows *sql.Rows) (*adapter.User, error) {
 		return nil, err
 	}
 	if meta != "" {
-		json.Unmarshal([]byte(meta), &u.Metadata)
+		if err := json.Unmarshal([]byte(meta), &u.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
 	u.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
@@ -550,10 +554,14 @@ func (a *Adapter) scanTenant(row *sql.Row) (*adapter.Tenant, error) {
 		return nil, err
 	}
 	if settings != "" {
-		json.Unmarshal([]byte(settings), &t.Settings)
+		if err := json.Unmarshal([]byte(settings), &t.Settings); err != nil {
+			return nil, err
+		}
 	}
 	if meta != "" {
-		json.Unmarshal([]byte(meta), &t.Metadata)
+		if err := json.Unmarshal([]byte(meta), &t.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	t.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
 	t.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
@@ -568,10 +576,14 @@ func (a *Adapter) scanTenantRows(rows *sql.Rows) (*adapter.Tenant, error) {
 		return nil, err
 	}
 	if settings != "" {
-		json.Unmarshal([]byte(settings), &t.Settings)
+		if err := json.Unmarshal([]byte(settings), &t.Settings); err != nil {
+			return nil, err
+		}
 	}
 	if meta != "" {
-		json.Unmarshal([]byte(meta), &t.Metadata)
+		if err := json.Unmarshal([]byte(meta), &t.Metadata); err != nil {
+			return nil, err
+		}
 	}
 	t.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
 	t.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
