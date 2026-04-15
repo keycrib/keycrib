@@ -1,9 +1,11 @@
 package config
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,6 +19,8 @@ type Config struct {
 }
 
 func Load() (*Config, error) {
+	loadDotenv(".env")
+
 	port, _ := strconv.Atoi(envOr("KEYMODE_PORT", "8080"))
 	expiryMinutes, _ := strconv.Atoi(envOr("KEYMODE_TOKEN_EXPIRY_MINUTES", "60"))
 
@@ -44,4 +48,32 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// loadDotenv reads a .env file and sets any variables not already in the environment.
+// Silently skipped if the file doesn't exist.
+func loadDotenv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		val = strings.Trim(val, `"'`)
+		if os.Getenv(key) == "" {
+			os.Setenv(key, val)
+		}
+	}
 }
