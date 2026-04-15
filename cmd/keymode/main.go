@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/brandondkong/keymode/adapters/postgres"
 	"github.com/brandondkong/keymode/adapters/sqlite"
@@ -18,7 +21,7 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: keymode <serve|migrate|version>")
+		fmt.Fprintln(os.Stderr, "usage: keymode <serve|migrate|seed|version>")
 		os.Exit(1)
 	}
 
@@ -29,6 +32,8 @@ func main() {
 		runServe()
 	case "migrate":
 		runMigrate()
+	case "seed":
+		runSeed()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
 		os.Exit(1)
@@ -82,6 +87,59 @@ func runMigrate() {
 	}
 
 	logger.Info("migration completed successfully")
+}
+
+func runSeed() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("failed to load config", "error", err)
+		os.Exit(1)
+	}
+
+	store, err := newStore(cfg)
+	if err != nil {
+		logger.Error("failed to connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+
+	// Create default tenant
+	now := time.Now().UTC()
+	tenant := &adapter.Tenant{
+		ID:   uuid.NewString(),
+		Name: "Default",
+		Slug: "default",
+		Settings: adapter.TenantSettings{
+			AllowSignup:   true,
+			SessionMaxAge: 3600,
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	if err := store.CreateTenant(ctx, tenant); err != nil {
+		logger.Error("failed to create default tenant", "error", err)
+		os.Exit(1)
+	}
+
+	// Create admin user
+	authSvc := auth.NewService(store, cfg.JWTSecret, cfg.TokenExpiry)
+	user, err := authSvc.Register(ctx, tenant.ID, "admin@keymode.local", "admin", "Admin")
+	if err != nil {
+		logger.Error("failed to create admin user", "error", err)
+		os.Exit(1)
+	}
+
+	logger.Info("seed completed",
+		"tenant_id", tenant.ID,
+		"tenant_slug", tenant.Slug,
+		"user_id", user.ID,
+		"user_email", user.Email,
+	)
 }
 
 func newStore(cfg *config.Config) (adapter.StorageAdapter, error) {
