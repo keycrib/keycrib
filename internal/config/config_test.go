@@ -90,13 +90,17 @@ func TestLoad_MissingJWTSecret(t *testing.T) {
 func TestLoad_ReadsDotEnvFile(t *testing.T) {
 	dir := t.TempDir()
 	dotenv := filepath.Join(dir, ".env")
-	os.WriteFile(dotenv, []byte(
+	if err := os.WriteFile(dotenv, []byte(
 		"KEYCRIB_DATABASE_URL=sqlite://from-dotenv\nKEYCRIB_JWT_SECRET=dotenv-secret\nKEYCRIB_PORT=3000\n",
-	), 0644)
+	), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	origDir, _ := os.Getwd()
-	os.Chdir(dir)
-	t.Cleanup(func() { os.Chdir(origDir) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
 
 	cfg, err := Load()
 	if err != nil {
@@ -121,13 +125,17 @@ func TestLoad_ReadsDotEnvFile(t *testing.T) {
 func TestLoad_EnvVarsPrecedeOverDotEnv(t *testing.T) {
 	dir := t.TempDir()
 	dotenv := filepath.Join(dir, ".env")
-	os.WriteFile(dotenv, []byte(
+	if err := os.WriteFile(dotenv, []byte(
 		"KEYCRIB_DATABASE_URL=from-dotenv\nKEYCRIB_JWT_SECRET=dotenv-secret\nKEYCRIB_PORT=3000\n",
-	), 0644)
+	), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	origDir, _ := os.Getwd()
-	os.Chdir(dir)
-	t.Cleanup(func() { os.Chdir(origDir) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
 
 	t.Setenv("KEYCRIB_DATABASE_URL", "from-env")
 	t.Setenv("KEYCRIB_JWT_SECRET", "env-secret")
@@ -157,11 +165,15 @@ KEYCRIB_DATABASE_URL=sqlite://test
 KEYCRIB_JWT_SECRET=secret123
 
 `
-	os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644)
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	origDir, _ := os.Getwd()
-	os.Chdir(dir)
-	t.Cleanup(func() { os.Chdir(origDir) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
 
 	cfg, err := Load()
 	if err != nil {
@@ -183,11 +195,15 @@ func TestLoad_DotEnvQuotedValues(t *testing.T) {
 	content := `KEYCRIB_DATABASE_URL="postgres://localhost/quoted"
 KEYCRIB_JWT_SECRET='single-quoted-secret'
 `
-	os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644)
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	origDir, _ := os.Getwd()
-	os.Chdir(dir)
-	t.Cleanup(func() { os.Chdir(origDir) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
 
 	cfg, err := Load()
 	if err != nil {

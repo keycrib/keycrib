@@ -436,7 +436,9 @@ func TestDeleteSession(t *testing.T) {
 		ID: "s1", UserID: "u1", TenantID: "t1", Token: "tok",
 		ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
 	}
-	a.CreateSession(context.Background(), sess)
+	if err := a.CreateSession(context.Background(), sess); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := a.DeleteSession(context.Background(), "s1"); err != nil {
 		t.Fatalf("DeleteSession: %v", err)
@@ -459,7 +461,9 @@ func TestDeleteUserSessions(t *testing.T) {
 			ID: id, UserID: "u1", TenantID: "t1", Token: "tok" + id,
 			ExpiresAt: now.Add(time.Duration(i) * time.Hour), CreatedAt: now,
 		}
-		a.CreateSession(context.Background(), sess)
+		if err := a.CreateSession(context.Background(), sess); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if err := a.DeleteUserSessions(context.Background(), "t1", "u1"); err != nil {
@@ -531,7 +535,9 @@ func TestListRoles(t *testing.T) {
 		{ID: "r2", TenantID: "t1", Name: "viewer", CreatedAt: now},
 		{ID: "r3", TenantID: "t2", Name: "editor", CreatedAt: now},
 	} {
-		a.CreateRole(context.Background(), r)
+		if err := a.CreateRole(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	roles, err := a.ListRoles(context.Background(), "t1")
@@ -548,7 +554,9 @@ func TestDeleteRole(t *testing.T) {
 	createTestTenant(t, a, "t1", "acme")
 
 	role := &adapter.Role{ID: "r1", TenantID: "t1", Name: "admin", CreatedAt: time.Now().UTC()}
-	a.CreateRole(context.Background(), role)
+	if err := a.CreateRole(context.Background(), role); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := a.DeleteRole(context.Background(), "t1", "r1"); err != nil {
 		t.Fatalf("DeleteRole: %v", err)
@@ -565,7 +573,9 @@ func TestAssignRoleToUser_Idempotent(t *testing.T) {
 	createTestTenant(t, a, "t1", "acme")
 	createTestUser(t, a, "t1", "u1", "hank@acme.com")
 	role := &adapter.Role{ID: "r1", TenantID: "t1", Name: "admin", CreatedAt: time.Now().UTC()}
-	a.CreateRole(context.Background(), role)
+	if err := a.CreateRole(context.Background(), role); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx := context.Background()
 	if err := a.AssignRoleToUser(ctx, "t1", "u1", "r1"); err != nil {
@@ -582,10 +592,14 @@ func TestRemoveRoleFromUser(t *testing.T) {
 	createTestTenant(t, a, "t1", "acme")
 	createTestUser(t, a, "t1", "u1", "iris@acme.com")
 	role := &adapter.Role{ID: "r1", TenantID: "t1", Name: "admin", CreatedAt: time.Now().UTC()}
-	a.CreateRole(context.Background(), role)
+	if err := a.CreateRole(context.Background(), role); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx := context.Background()
-	a.AssignRoleToUser(ctx, "t1", "u1", "r1")
+	if err := a.AssignRoleToUser(ctx, "t1", "u1", "r1"); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := a.RemoveRoleFromUser(ctx, "t1", "u1", "r1"); err != nil {
 		t.Fatalf("RemoveRoleFromUser: %v", err)
@@ -622,9 +636,13 @@ func TestAssignPermissionToRole_RemovePermissionFromRole(t *testing.T) {
 
 	ctx := context.Background()
 	role := &adapter.Role{ID: "r1", TenantID: "t1", Name: "admin", CreatedAt: time.Now().UTC()}
-	a.CreateRole(ctx, role)
+	if err := a.CreateRole(ctx, role); err != nil {
+		t.Fatal(err)
+	}
 	perm := &adapter.Permission{ID: "p1", TenantID: "t1", Name: "read:users", Resource: "users", Action: "read"}
-	a.CreatePermission(ctx, perm)
+	if err := a.CreatePermission(ctx, perm); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := a.AssignPermissionToRole(ctx, "t1", "r1", "p1"); err != nil {
 		t.Fatalf("AssignPermissionToRole: %v", err)

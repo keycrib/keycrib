@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -48,7 +49,7 @@ func setupTest(t *testing.T) *testEnv {
 		Name: "Test Tenant",
 		Slug: "test-tenant",
 	}
-	if err := store.CreateTenant(nil, tenant); err != nil {
+	if err := store.CreateTenant(context.TODO(), tenant); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,7 +58,7 @@ func setupTest(t *testing.T) *testEnv {
 
 func (e *testEnv) registerUser(t *testing.T) *adapter.User {
 	t.Helper()
-	user, err := e.auth.Register(nil, testTenantID, testEmail, testPassword, "Test User")
+	user, err := e.auth.Register(context.TODO(), testTenantID, testEmail, testPassword, "Test User")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func TestLogin(t *testing.T) {
 		env := setupTest(t)
 		user := env.registerUser(t)
 		user.Disabled = true
-		if err := env.store.UpdateUser(nil, user); err != nil {
+		if err := env.store.UpdateUser(context.TODO(), user); err != nil {
 			t.Fatal(err)
 		}
 
@@ -293,7 +294,7 @@ func TestMFAEnroll(t *testing.T) {
 		token := env.loginToken(t)
 
 		user.MFAEnabled = true
-		if err := env.store.UpdateUser(nil, user); err != nil {
+		if err := env.store.UpdateUser(context.TODO(), user); err != nil {
 			t.Fatal(err)
 		}
 
@@ -310,7 +311,7 @@ func TestMFAConfirm(t *testing.T) {
 
 		env.do(t, http.MethodPost, "/v1/auth/mfa/enroll", nil, token)
 
-		refreshedUser, _ := env.store.GetUserByID(nil, testTenantID, user.ID)
+		refreshedUser, _ := env.store.GetUserByID(context.TODO(), testTenantID, user.ID)
 		code, err := totp.GenerateCode(refreshedUser.MFASecret, time.Now())
 		if err != nil {
 			t.Fatal(err)
@@ -342,7 +343,7 @@ func TestMFAVerify(t *testing.T) {
 
 		env.do(t, http.MethodPost, "/v1/auth/mfa/enroll", nil, token)
 
-		refreshedUser, _ := env.store.GetUserByID(nil, testTenantID, user.ID)
+		refreshedUser, _ := env.store.GetUserByID(context.TODO(), testTenantID, user.ID)
 		confirmCode, _ := totp.GenerateCode(refreshedUser.MFASecret, time.Now())
 		env.do(t, http.MethodPost, "/v1/auth/mfa/confirm", jsonBody(t, map[string]string{"code": confirmCode}), token)
 
@@ -391,7 +392,7 @@ func TestMFAVerify(t *testing.T) {
 		token := env.loginToken(t)
 
 		env.do(t, http.MethodPost, "/v1/auth/mfa/enroll", nil, token)
-		refreshedUser, _ := env.store.GetUserByID(nil, testTenantID, user.ID)
+		refreshedUser, _ := env.store.GetUserByID(context.TODO(), testTenantID, user.ID)
 		confirmCode, _ := totp.GenerateCode(refreshedUser.MFASecret, time.Now())
 		env.do(t, http.MethodPost, "/v1/auth/mfa/confirm", jsonBody(t, map[string]string{"code": confirmCode}), token)
 
@@ -707,7 +708,7 @@ func TestSendVerification(t *testing.T) {
 		token := env.loginToken(t)
 
 		user.Verified = true
-		if err := env.store.UpdateUser(nil, user); err != nil {
+		if err := env.store.UpdateUser(context.TODO(), user); err != nil {
 			t.Fatal(err)
 		}
 
@@ -745,7 +746,7 @@ func TestVerifyEmailConfirm(t *testing.T) {
 		rr := env.do(t, http.MethodPost, "/v1/auth/verify/confirm", body, "")
 		assertStatus(t, rr, http.StatusOK)
 
-		updated, _ := env.store.GetUserByID(nil, testTenantID, user.ID)
+		updated, _ := env.store.GetUserByID(context.TODO(), testTenantID, user.ID)
 		if !updated.Verified {
 			t.Error("expected user to be verified")
 		}
@@ -896,7 +897,7 @@ func TestLoginRateLimiting(t *testing.T) {
 			LoginRateLimit: 3,
 		},
 	}
-	if err := env.store.UpdateTenant(nil, tenant); err != nil {
+	if err := env.store.UpdateTenant(context.TODO(), tenant); err != nil {
 		t.Fatal(err)
 	}
 
@@ -930,7 +931,7 @@ func TestRegisterRateLimiting(t *testing.T) {
 			RegisterRateLimit: 2,
 		},
 	}
-	if err := env.store.UpdateTenant(nil, tenant); err != nil {
+	if err := env.store.UpdateTenant(context.TODO(), tenant); err != nil {
 		t.Fatal(err)
 	}
 
