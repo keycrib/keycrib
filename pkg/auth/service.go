@@ -480,7 +480,9 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, token, newPassword s
 
 func generateSecureToken() string {
 	b := make([]byte, 32)
-	rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand: " + err.Error())
+	}
 	return hex.EncodeToString(b)
 }
 
