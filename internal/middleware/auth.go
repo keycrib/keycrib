@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/brandonkongwe/keymode/pkg/auth"
+	"github.com/brandondkong/keymode/pkg/auth"
 )
 
 type contextKey string

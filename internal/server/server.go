@@ -9,9 +9,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"github.com/brandonkongwe/keymode/internal/middleware"
-	"github.com/brandonkongwe/keymode/pkg/adapter"
-	"github.com/brandonkongwe/keymode/pkg/auth"
+	"github.com/brandondkong/keymode/internal/middleware"
+	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/brandondkong/keymode/pkg/auth"
 )
 
 type Server struct {

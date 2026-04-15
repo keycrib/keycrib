@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/brandonkongwe/keymode/pkg/adapter"
+	"github.com/brandondkong/keymode/pkg/adapter"
 )
 
 type Adapter struct {
