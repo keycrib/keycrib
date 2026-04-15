@@ -111,22 +111,26 @@ func runSeed() {
 
 	ctx := context.Background()
 
-	now := time.Now().UTC()
-	tenant := &adapter.Tenant{
-		ID:   uuid.NewString(),
-		Name: "Default",
-		Slug: "default",
-		Settings: adapter.TenantSettings{
-			AllowSignup:   true,
-			SessionMaxAge: 3600,
-		},
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-
-	if err := store.CreateTenant(ctx, tenant); err != nil {
-		logger.Error("failed to create default tenant", "error", err)
-		os.Exit(1)
+	tenant, _ := store.GetTenantBySlug(ctx, "default")
+	if tenant != nil {
+		logger.Info("default tenant already exists, skipping", "tenant_id", tenant.ID)
+	} else {
+		now := time.Now().UTC()
+		tenant = &adapter.Tenant{
+			ID:   uuid.NewString(),
+			Name: "Default",
+			Slug: "default",
+			Settings: adapter.TenantSettings{
+				AllowSignup:   true,
+				SessionMaxAge: 3600,
+			},
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := store.CreateTenant(ctx, tenant); err != nil {
+			logger.Error("failed to create default tenant", "error", err)
+			os.Exit(1)
+		}
 	}
 
 	reader := bufio.NewReader(os.Stdin)
