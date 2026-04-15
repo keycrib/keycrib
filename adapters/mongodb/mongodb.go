@@ -15,16 +15,17 @@ import (
 type Adapter struct {
 	client *mongo.Client
 	db     *mongo.Database
+	tables adapter.TableNames
 }
 
 var _ adapter.StorageAdapter = (*Adapter)(nil)
 
-func New(uri, dbName string) (*Adapter, error) {
+func New(uri, dbName, tablePrefix string) (*Adapter, error) {
 	client, err := mongo.Connect(options.Client().ApplyURI(uri))
 	if err != nil {
 		return nil, fmt.Errorf("mongodb: connect: %w", err)
 	}
-	return &Adapter{client: client, db: client.Database(dbName)}, nil
+	return &Adapter{client: client, db: client.Database(dbName), tables: adapter.NewTableNames(tablePrefix)}, nil
 }
 
 func (a *Adapter) Close() error {
@@ -36,42 +37,43 @@ func (a *Adapter) col(name string) *mongo.Collection {
 }
 
 func (a *Adapter) Migrate(ctx context.Context) error {
+	t := a.tables
 	indexes := map[string][]mongo.IndexModel{
-		"users": {
+		t.Users: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "email", Value: 1}}, Options: options.Index().SetUnique(true)},
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"tenants": {
+		t.Tenants: {
 			{Keys: bson.D{{Key: "slug", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"sessions": {
+		t.Sessions: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "user_id", Value: 1}}},
 		},
-		"roles": {
+		t.Roles: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "name", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"permissions": {
+		t.Permissions: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"user_roles": {
+		t.UserRoles: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "user_id", Value: 1}, {Key: "role_id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"role_permissions": {
+		t.RolePermissions: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "role_id", Value: 1}, {Key: "permission_id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"oauth_connections": {
+		t.OAuthConnections: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "provider", Value: 1}, {Key: "provider_uid", Value: 1}}, Options: options.Index().SetUnique(true)},
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "user_id", Value: 1}}},
 		},
-		"verification_tokens": {
+		t.VerificationTokens: {
 			{Keys: bson.D{{Key: "token", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"webauthn_credentials": {
+		t.WebAuthnCredentials: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "user_id", Value: 1}}},
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		},
-		"audit_log": {
+		t.AuditLog: {
 			{Keys: bson.D{{Key: "tenant_id", Value: 1}, {Key: "created_at", Value: -1}}},
 		},
 	}
@@ -87,7 +89,7 @@ func (a *Adapter) Migrate(ctx context.Context) error {
 // --- Users ---
 
 func (a *Adapter) CreateUser(ctx context.Context, u *adapter.User) error {
-	_, err := a.col("users").InsertOne(ctx, userToDoc(u))
+	_, err := a.col(a.tables.Users).InsertOne(ctx, userToDoc(u))
 	return err
 }
 
@@ -100,12 +102,12 @@ func (a *Adapter) GetUserByEmail(ctx context.Context, tenantID, email string) (*
 }
 
 func (a *Adapter) UpdateUser(ctx context.Context, u *adapter.User) error {
-	_, err := a.col("users").ReplaceOne(ctx, bson.M{"tenant_id": u.TenantID, "id": u.ID}, userToDoc(u))
+	_, err := a.col(a.tables.Users).ReplaceOne(ctx, bson.M{"tenant_id": u.TenantID, "id": u.ID}, userToDoc(u))
 	return err
 }
 
 func (a *Adapter) DeleteUser(ctx context.Context, tenantID, userID string) error {
-	_, err := a.col("users").DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": userID})
+	_, err := a.col(a.tables.Users).DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": userID})
 	return err
 }
 
@@ -120,7 +122,7 @@ func (a *Adapter) ListUsers(ctx context.Context, q adapter.UserQuery) ([]*adapte
 	}
 
 	opts := options.Find().SetLimit(limit).SetSkip(int64(q.Offset)).SetSort(bson.D{{Key: "created_at", Value: -1}})
-	cursor, err := a.col("users").Find(ctx, filter, opts)
+	cursor, err := a.col(a.tables.Users).Find(ctx, filter, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +140,7 @@ func (a *Adapter) ListUsers(ctx context.Context, q adapter.UserQuery) ([]*adapte
 }
 
 func (a *Adapter) findOneUser(ctx context.Context, filter bson.M) (*adapter.User, error) {
-	result := a.col("users").FindOne(ctx, filter)
+	result := a.col(a.tables.Users).FindOne(ctx, filter)
 	if err := result.Err(); err != nil {
 		return nil, err
 	}
@@ -200,7 +202,7 @@ func decodeUser(cursor *mongo.Cursor) (*adapter.User, error) {
 // --- Tenants ---
 
 func (a *Adapter) CreateTenant(ctx context.Context, t *adapter.Tenant) error {
-	_, err := a.col("tenants").InsertOne(ctx, tenantToDoc(t))
+	_, err := a.col(a.tables.Tenants).InsertOne(ctx, tenantToDoc(t))
 	return err
 }
 
@@ -213,12 +215,12 @@ func (a *Adapter) GetTenantBySlug(ctx context.Context, slug string) (*adapter.Te
 }
 
 func (a *Adapter) UpdateTenant(ctx context.Context, t *adapter.Tenant) error {
-	_, err := a.col("tenants").ReplaceOne(ctx, bson.M{"id": t.ID}, tenantToDoc(t))
+	_, err := a.col(a.tables.Tenants).ReplaceOne(ctx, bson.M{"id": t.ID}, tenantToDoc(t))
 	return err
 }
 
 func (a *Adapter) DeleteTenant(ctx context.Context, tenantID string) error {
-	_, err := a.col("tenants").DeleteOne(ctx, bson.M{"id": tenantID})
+	_, err := a.col(a.tables.Tenants).DeleteOne(ctx, bson.M{"id": tenantID})
 	return err
 }
 
@@ -227,7 +229,7 @@ func (a *Adapter) ListTenants(ctx context.Context, limit, offset int) ([]*adapte
 		limit = 100
 	}
 	opts := options.Find().SetLimit(int64(limit)).SetSkip(int64(offset)).SetSort(bson.D{{Key: "created_at", Value: -1}})
-	cursor, err := a.col("tenants").Find(ctx, bson.M{}, opts)
+	cursor, err := a.col(a.tables.Tenants).Find(ctx, bson.M{}, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +247,7 @@ func (a *Adapter) ListTenants(ctx context.Context, limit, offset int) ([]*adapte
 }
 
 func (a *Adapter) findOneTenant(ctx context.Context, filter bson.M) (*adapter.Tenant, error) {
-	result := a.col("tenants").FindOne(ctx, filter)
+	result := a.col(a.tables.Tenants).FindOne(ctx, filter)
 	if err := result.Err(); err != nil {
 		return nil, err
 	}
@@ -315,7 +317,7 @@ func docToTenant(d bson.M) *adapter.Tenant {
 // --- Sessions ---
 
 func (a *Adapter) CreateSession(ctx context.Context, s *adapter.Session) error {
-	_, err := a.col("sessions").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.Sessions).InsertOne(ctx, bson.M{
 		"id":         s.ID,
 		"user_id":    s.UserID,
 		"tenant_id":  s.TenantID,
@@ -329,7 +331,7 @@ func (a *Adapter) CreateSession(ctx context.Context, s *adapter.Session) error {
 }
 
 func (a *Adapter) GetSessionByID(ctx context.Context, sessionID string) (*adapter.Session, error) {
-	result := a.col("sessions").FindOne(ctx, bson.M{"id": sessionID})
+	result := a.col(a.tables.Sessions).FindOne(ctx, bson.M{"id": sessionID})
 	if err := result.Err(); err != nil {
 		return nil, err
 	}
@@ -350,19 +352,19 @@ func (a *Adapter) GetSessionByID(ctx context.Context, sessionID string) (*adapte
 }
 
 func (a *Adapter) DeleteSession(ctx context.Context, sessionID string) error {
-	_, err := a.col("sessions").DeleteOne(ctx, bson.M{"id": sessionID})
+	_, err := a.col(a.tables.Sessions).DeleteOne(ctx, bson.M{"id": sessionID})
 	return err
 }
 
 func (a *Adapter) DeleteUserSessions(ctx context.Context, tenantID, userID string) error {
-	_, err := a.col("sessions").DeleteMany(ctx, bson.M{"tenant_id": tenantID, "user_id": userID})
+	_, err := a.col(a.tables.Sessions).DeleteMany(ctx, bson.M{"tenant_id": tenantID, "user_id": userID})
 	return err
 }
 
 // --- Roles & Permissions ---
 
 func (a *Adapter) CreateRole(ctx context.Context, r *adapter.Role) error {
-	_, err := a.col("roles").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.Roles).InsertOne(ctx, bson.M{
 		"id":          r.ID,
 		"tenant_id":   r.TenantID,
 		"name":        r.Name,
@@ -381,7 +383,7 @@ func (a *Adapter) GetRoleByName(ctx context.Context, tenantID, name string) (*ad
 }
 
 func (a *Adapter) ListRoles(ctx context.Context, tenantID string) ([]*adapter.Role, error) {
-	cursor, err := a.col("roles").Find(ctx, bson.M{"tenant_id": tenantID}, options.Find().SetSort(bson.D{{Key: "name", Value: 1}}))
+	cursor, err := a.col(a.tables.Roles).Find(ctx, bson.M{"tenant_id": tenantID}, options.Find().SetSort(bson.D{{Key: "name", Value: 1}}))
 	if err != nil {
 		return nil, err
 	}
@@ -399,24 +401,24 @@ func (a *Adapter) ListRoles(ctx context.Context, tenantID string) ([]*adapter.Ro
 }
 
 func (a *Adapter) DeleteRole(ctx context.Context, tenantID, roleID string) error {
-	_, err := a.col("roles").DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": roleID})
+	_, err := a.col(a.tables.Roles).DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": roleID})
 	return err
 }
 
 func (a *Adapter) AssignRoleToUser(ctx context.Context, tenantID, userID, roleID string) error {
 	filter := bson.M{"tenant_id": tenantID, "user_id": userID, "role_id": roleID}
 	update := bson.M{"$setOnInsert": filter}
-	_, err := a.col("user_roles").UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
+	_, err := a.col(a.tables.UserRoles).UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
 	return err
 }
 
 func (a *Adapter) RemoveRoleFromUser(ctx context.Context, tenantID, userID, roleID string) error {
-	_, err := a.col("user_roles").DeleteOne(ctx, bson.M{"tenant_id": tenantID, "user_id": userID, "role_id": roleID})
+	_, err := a.col(a.tables.UserRoles).DeleteOne(ctx, bson.M{"tenant_id": tenantID, "user_id": userID, "role_id": roleID})
 	return err
 }
 
 func (a *Adapter) CreatePermission(ctx context.Context, p *adapter.Permission) error {
-	_, err := a.col("permissions").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.Permissions).InsertOne(ctx, bson.M{
 		"id":        p.ID,
 		"tenant_id": p.TenantID,
 		"name":      p.Name,
@@ -427,7 +429,7 @@ func (a *Adapter) CreatePermission(ctx context.Context, p *adapter.Permission) e
 }
 
 func (a *Adapter) ListPermissions(ctx context.Context, tenantID string) ([]*adapter.Permission, error) {
-	cursor, err := a.col("permissions").Find(ctx, bson.M{"tenant_id": tenantID}, options.Find().SetSort(bson.D{{Key: "name", Value: 1}}))
+	cursor, err := a.col(a.tables.Permissions).Find(ctx, bson.M{"tenant_id": tenantID}, options.Find().SetSort(bson.D{{Key: "name", Value: 1}}))
 	if err != nil {
 		return nil, err
 	}
@@ -453,17 +455,17 @@ func (a *Adapter) ListPermissions(ctx context.Context, tenantID string) ([]*adap
 func (a *Adapter) AssignPermissionToRole(ctx context.Context, tenantID, roleID, permID string) error {
 	filter := bson.M{"tenant_id": tenantID, "role_id": roleID, "permission_id": permID}
 	update := bson.M{"$setOnInsert": filter}
-	_, err := a.col("role_permissions").UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
+	_, err := a.col(a.tables.RolePermissions).UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
 	return err
 }
 
 func (a *Adapter) RemovePermissionFromRole(ctx context.Context, tenantID, roleID, permID string) error {
-	_, err := a.col("role_permissions").DeleteOne(ctx, bson.M{"tenant_id": tenantID, "role_id": roleID, "permission_id": permID})
+	_, err := a.col(a.tables.RolePermissions).DeleteOne(ctx, bson.M{"tenant_id": tenantID, "role_id": roleID, "permission_id": permID})
 	return err
 }
 
 func (a *Adapter) findOneRole(ctx context.Context, filter bson.M) (*adapter.Role, error) {
-	result := a.col("roles").FindOne(ctx, filter)
+	result := a.col(a.tables.Roles).FindOne(ctx, filter)
 	if err := result.Err(); err != nil {
 		return nil, err
 	}
@@ -487,7 +489,7 @@ func docToRole(d bson.M) *adapter.Role {
 // --- OAuth ---
 
 func (a *Adapter) CreateOAuthConnection(ctx context.Context, c *adapter.OAuthConnection) error {
-	_, err := a.col("oauth_connections").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.OAuthConnections).InsertOne(ctx, bson.M{
 		"id":            c.ID,
 		"tenant_id":     c.TenantID,
 		"user_id":       c.UserID,
@@ -502,7 +504,7 @@ func (a *Adapter) CreateOAuthConnection(ctx context.Context, c *adapter.OAuthCon
 }
 
 func (a *Adapter) GetOAuthConnection(ctx context.Context, tenantID, provider, providerUID string) (*adapter.OAuthConnection, error) {
-	result := a.col("oauth_connections").FindOne(ctx, bson.M{
+	result := a.col(a.tables.OAuthConnections).FindOne(ctx, bson.M{
 		"tenant_id":    tenantID,
 		"provider":     provider,
 		"provider_uid": providerUID,
@@ -518,7 +520,7 @@ func (a *Adapter) GetOAuthConnection(ctx context.Context, tenantID, provider, pr
 }
 
 func (a *Adapter) GetOAuthConnectionsByUser(ctx context.Context, tenantID, userID string) ([]*adapter.OAuthConnection, error) {
-	cursor, err := a.col("oauth_connections").Find(ctx, bson.M{"tenant_id": tenantID, "user_id": userID})
+	cursor, err := a.col(a.tables.OAuthConnections).Find(ctx, bson.M{"tenant_id": tenantID, "user_id": userID})
 	if err != nil {
 		return nil, err
 	}
@@ -536,7 +538,7 @@ func (a *Adapter) GetOAuthConnectionsByUser(ctx context.Context, tenantID, userI
 }
 
 func (a *Adapter) DeleteOAuthConnection(ctx context.Context, tenantID, connectionID string) error {
-	_, err := a.col("oauth_connections").DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": connectionID})
+	_, err := a.col(a.tables.OAuthConnections).DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": connectionID})
 	return err
 }
 
@@ -557,7 +559,7 @@ func docToOAuth(d bson.M) *adapter.OAuthConnection {
 // --- Verification Tokens ---
 
 func (a *Adapter) CreateVerificationToken(ctx context.Context, t *adapter.VerificationToken) error {
-	_, err := a.col("verification_tokens").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.VerificationTokens).InsertOne(ctx, bson.M{
 		"id":         t.ID,
 		"tenant_id":  t.TenantID,
 		"user_id":    t.UserID,
@@ -570,7 +572,7 @@ func (a *Adapter) CreateVerificationToken(ctx context.Context, t *adapter.Verifi
 }
 
 func (a *Adapter) GetVerificationToken(ctx context.Context, token string) (*adapter.VerificationToken, error) {
-	result := a.col("verification_tokens").FindOne(ctx, bson.M{"token": token})
+	result := a.col(a.tables.VerificationTokens).FindOne(ctx, bson.M{"token": token})
 	if err := result.Err(); err != nil {
 		return nil, err
 	}
@@ -590,19 +592,19 @@ func (a *Adapter) GetVerificationToken(ctx context.Context, token string) (*adap
 }
 
 func (a *Adapter) DeleteVerificationToken(ctx context.Context, tokenID string) error {
-	_, err := a.col("verification_tokens").DeleteOne(ctx, bson.M{"id": tokenID})
+	_, err := a.col(a.tables.VerificationTokens).DeleteOne(ctx, bson.M{"id": tokenID})
 	return err
 }
 
 func (a *Adapter) DeleteVerificationTokensByUser(ctx context.Context, tenantID, userID, kind string) error {
-	_, err := a.col("verification_tokens").DeleteMany(ctx, bson.M{"tenant_id": tenantID, "user_id": userID, "kind": kind})
+	_, err := a.col(a.tables.VerificationTokens).DeleteMany(ctx, bson.M{"tenant_id": tenantID, "user_id": userID, "kind": kind})
 	return err
 }
 
 // --- WebAuthn ---
 
 func (a *Adapter) CreateWebAuthnCredential(ctx context.Context, c *adapter.WebAuthnCredential) error {
-	_, err := a.col("webauthn_credentials").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.WebAuthnCredentials).InsertOne(ctx, bson.M{
 		"id":               c.ID,
 		"tenant_id":        c.TenantID,
 		"user_id":          c.UserID,
@@ -617,7 +619,7 @@ func (a *Adapter) CreateWebAuthnCredential(ctx context.Context, c *adapter.WebAu
 }
 
 func (a *Adapter) GetWebAuthnCredentialsByUser(ctx context.Context, tenantID, userID string) ([]*adapter.WebAuthnCredential, error) {
-	cursor, err := a.col("webauthn_credentials").Find(ctx, bson.M{"tenant_id": tenantID, "user_id": userID})
+	cursor, err := a.col(a.tables.WebAuthnCredentials).Find(ctx, bson.M{"tenant_id": tenantID, "user_id": userID})
 	if err != nil {
 		return nil, err
 	}
@@ -635,12 +637,12 @@ func (a *Adapter) GetWebAuthnCredentialsByUser(ctx context.Context, tenantID, us
 }
 
 func (a *Adapter) DeleteWebAuthnCredential(ctx context.Context, tenantID, credID string) error {
-	_, err := a.col("webauthn_credentials").DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": credID})
+	_, err := a.col(a.tables.WebAuthnCredentials).DeleteOne(ctx, bson.M{"tenant_id": tenantID, "id": credID})
 	return err
 }
 
 func (a *Adapter) UpdateWebAuthnCredentialSignCount(ctx context.Context, tenantID, credID string, signCount uint32) error {
-	_, err := a.col("webauthn_credentials").UpdateOne(
+	_, err := a.col(a.tables.WebAuthnCredentials).UpdateOne(
 		ctx,
 		bson.M{"tenant_id": tenantID, "id": credID},
 		bson.M{"$set": bson.M{"sign_count": signCount}},
@@ -670,7 +672,7 @@ func docToWebAuthn(d bson.M) *adapter.WebAuthnCredential {
 // --- Audit ---
 
 func (a *Adapter) LogAudit(ctx context.Context, e *adapter.AuditEntry) error {
-	_, err := a.col("audit_log").InsertOne(ctx, bson.M{
+	_, err := a.col(a.tables.AuditLog).InsertOne(ctx, bson.M{
 		"id":         e.ID,
 		"tenant_id":  e.TenantID,
 		"user_id":    e.UserID,
@@ -688,7 +690,7 @@ func (a *Adapter) ListAuditEntries(ctx context.Context, tenantID string, limit, 
 		limit = 100
 	}
 	opts := options.Find().SetLimit(int64(limit)).SetSkip(int64(offset)).SetSort(bson.D{{Key: "created_at", Value: -1}})
-	cursor, err := a.col("audit_log").Find(ctx, bson.M{"tenant_id": tenantID}, opts)
+	cursor, err := a.col(a.tables.AuditLog).Find(ctx, bson.M{"tenant_id": tenantID}, opts)
 	if err != nil {
 		return nil, err
 	}

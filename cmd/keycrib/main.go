@@ -197,13 +197,13 @@ func runSeed() {
 func newStore(cfg *config.Config) (adapter.StorageAdapter, error) {
 	switch cfg.DatabaseAdapter {
 	case "postgres":
-		return postgres.New(context.Background(), cfg.DatabaseURL)
+		return postgres.New(context.Background(), cfg.DatabaseURL, cfg.TablePrefix)
 	case "sqlite":
-		return sqlite.New(cfg.DatabaseURL)
+		return sqlite.New(cfg.DatabaseURL, cfg.TablePrefix)
 	case "mysql":
-		return mysql.New(cfg.DatabaseURL)
+		return mysql.New(cfg.DatabaseURL, cfg.TablePrefix)
 	case "mongodb":
-		return mongodb.New(cfg.DatabaseURL, envOr("KEYCRIB_MONGODB_DATABASE", "keycrib"))
+		return mongodb.New(cfg.DatabaseURL, envOr("KEYCRIB_MONGODB_DATABASE", "keycrib"), cfg.TablePrefix)
 	case "dynamodb":
 		awsCfg, err := awsconfig.LoadDefaultConfig(context.Background())
 		if err != nil {
