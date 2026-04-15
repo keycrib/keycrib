@@ -13,6 +13,7 @@ type Config struct {
 	Port            int
 	DatabaseURL     string
 	DatabaseAdapter string
+	TablePrefix     string
 	JWTSecret       string
 	TokenExpiry     time.Duration
 	LogLevel        string
@@ -41,6 +42,7 @@ func Load() (*Config, error) {
 		Port:            port,
 		DatabaseURL:     os.Getenv("KEYCRIB_DATABASE_URL"),
 		DatabaseAdapter: envOr("KEYCRIB_DATABASE_ADAPTER", "postgres"),
+		TablePrefix:     os.Getenv("KEYCRIB_TABLE_PREFIX"),
 		JWTSecret:       os.Getenv("KEYCRIB_JWT_SECRET"),
 		TokenExpiry:     time.Duration(expiryMinutes) * time.Minute,
 		LogLevel:        envOr("KEYCRIB_LOG_LEVEL", "info"),
