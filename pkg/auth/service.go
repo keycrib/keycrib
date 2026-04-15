@@ -2,7 +2,10 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/alexedwards/argon2id"
@@ -10,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/brandondkong/keymode/pkg/adapter"
+	"github.com/brandondkong/keymode/pkg/email"
 	"github.com/brandondkong/keymode/pkg/mfa"
 )
 
@@ -22,6 +26,8 @@ var (
 	ErrMFAAlreadyEnabled  = errors.New("mfa is already enabled")
 	ErrMFANotEnabled      = errors.New("mfa is not enabled")
 	ErrInvalidMFACode     = errors.New("invalid mfa code")
+	ErrTokenExpired       = errors.New("verification token expired")
+	ErrAlreadyVerified    = errors.New("email already verified")
 )
 
 type TokenClaims struct {
@@ -42,6 +48,8 @@ type Service struct {
 	store       adapter.StorageAdapter
 	jwtSecret   []byte
 	tokenExpiry time.Duration
+	email       email.Sender
+	baseURL     string
 }
 
 func NewService(store adapter.StorageAdapter, jwtSecret string, tokenExpiry time.Duration) *Service {
@@ -49,7 +57,17 @@ func NewService(store adapter.StorageAdapter, jwtSecret string, tokenExpiry time
 		store:       store,
 		jwtSecret:   []byte(jwtSecret),
 		tokenExpiry: tokenExpiry,
+		email:       &email.NoopSender{},
+		baseURL:     "http://localhost:8080",
 	}
+}
+
+func (s *Service) SetEmailSender(sender email.Sender) {
+	s.email = sender
+}
+
+func (s *Service) SetBaseURL(url string) {
+	s.baseURL = url
 }
 
 func (s *Service) Register(ctx context.Context, tenantID, email, password, displayName string) (*adapter.User, error) {
@@ -142,6 +160,17 @@ func (s *Service) ValidateToken(tokenString string) (*TokenClaims, error) {
 	}
 
 	return claims, nil
+}
+
+func (s *Service) LoginByUserID(ctx context.Context, tenantID, userID, ipAddress, userAgent string) (*LoginResult, error) {
+	user, err := s.store.GetUserByID(ctx, tenantID, userID)
+	if err != nil {
+		return nil, ErrUserNotFound
+	}
+	if user.Disabled {
+		return nil, ErrUserDisabled
+	}
+	return s.issueSession(ctx, user, ipAddress, userAgent)
 }
 
 func (s *Service) Logout(ctx context.Context, sessionID string) error {
@@ -304,4 +333,157 @@ func (s *Service) issueMFAChallengeToken(user *adapter.User) (string, error) {
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString(s.jwtSecret)
+}
+
+func (s *Service) SendVerification(ctx context.Context, tenantID, userID string) error {
+	user, err := s.store.GetUserByID(ctx, tenantID, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+	if user.Verified {
+		return ErrAlreadyVerified
+	}
+
+	_ = s.store.DeleteVerificationTokensByUser(ctx, tenantID, userID, "email_verification")
+
+	token := generateSecureToken()
+	now := time.Now().UTC()
+	vt := &adapter.VerificationToken{
+		ID:        uuid.NewString(),
+		TenantID:  tenantID,
+		UserID:    userID,
+		Kind:      "email_verification",
+		Token:     token,
+		ExpiresAt: now.Add(24 * time.Hour),
+		CreatedAt: now,
+	}
+	if err := s.store.CreateVerificationToken(ctx, vt); err != nil {
+		return err
+	}
+
+	return s.email.Send(email.Message{
+		To:      user.Email,
+		Subject: "Verify your email",
+		Body:    fmt.Sprintf(`<p>Click <a href="%s/v1/auth/verify/confirm?token=%s">here</a> to verify your email.</p>`, s.baseURL, token),
+	})
+}
+
+func (s *Service) VerifyEmail(ctx context.Context, token string) error {
+	vt, err := s.store.GetVerificationToken(ctx, token)
+	if err != nil {
+		return ErrInvalidToken
+	}
+	if vt.Kind != "email_verification" {
+		return ErrInvalidToken
+	}
+	if time.Now().UTC().After(vt.ExpiresAt) {
+		_ = s.store.DeleteVerificationToken(ctx, vt.ID)
+		return ErrTokenExpired
+	}
+
+	user, err := s.store.GetUserByID(ctx, vt.TenantID, vt.UserID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+
+	user.Verified = true
+	user.UpdatedAt = time.Now().UTC()
+	if err := s.store.UpdateUser(ctx, user); err != nil {
+		return err
+	}
+
+	_ = s.store.DeleteVerificationToken(ctx, vt.ID)
+	_ = s.store.LogAudit(ctx, &adapter.AuditEntry{
+		ID:        uuid.NewString(),
+		TenantID:  vt.TenantID,
+		UserID:    vt.UserID,
+		Action:    "user.email_verified",
+		Resource:  "user",
+		CreatedAt: time.Now().UTC(),
+	})
+
+	return nil
+}
+
+func (s *Service) RequestPasswordReset(ctx context.Context, tenantID, emailAddr string) error {
+	user, _ := s.store.GetUserByEmail(ctx, tenantID, emailAddr)
+	if user == nil {
+		return nil
+	}
+
+	_ = s.store.DeleteVerificationTokensByUser(ctx, tenantID, user.ID, "password_reset")
+
+	token := generateSecureToken()
+	now := time.Now().UTC()
+	vt := &adapter.VerificationToken{
+		ID:        uuid.NewString(),
+		TenantID:  tenantID,
+		UserID:    user.ID,
+		Kind:      "password_reset",
+		Token:     token,
+		ExpiresAt: now.Add(1 * time.Hour),
+		CreatedAt: now,
+	}
+	if err := s.store.CreateVerificationToken(ctx, vt); err != nil {
+		return err
+	}
+
+	return s.email.Send(email.Message{
+		To:      user.Email,
+		Subject: "Reset your password",
+		Body:    fmt.Sprintf(`<p>Click <a href="%s/v1/auth/password/confirm?token=%s">here</a> to reset your password.</p>`, s.baseURL, token),
+	})
+}
+
+func (s *Service) ConfirmPasswordReset(ctx context.Context, token, newPassword string) error {
+	vt, err := s.store.GetVerificationToken(ctx, token)
+	if err != nil {
+		return ErrInvalidToken
+	}
+	if vt.Kind != "password_reset" {
+		return ErrInvalidToken
+	}
+	if time.Now().UTC().After(vt.ExpiresAt) {
+		_ = s.store.DeleteVerificationToken(ctx, vt.ID)
+		return ErrTokenExpired
+	}
+
+	hash, err := argon2id.CreateHash(newPassword, argon2id.DefaultParams)
+	if err != nil {
+		return err
+	}
+
+	user, err := s.store.GetUserByID(ctx, vt.TenantID, vt.UserID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+
+	user.PasswordHash = hash
+	user.UpdatedAt = time.Now().UTC()
+	if err := s.store.UpdateUser(ctx, user); err != nil {
+		return err
+	}
+
+	_ = s.store.DeleteVerificationToken(ctx, vt.ID)
+	_ = s.store.DeleteUserSessions(ctx, vt.TenantID, vt.UserID)
+	_ = s.store.LogAudit(ctx, &adapter.AuditEntry{
+		ID:        uuid.NewString(),
+		TenantID:  vt.TenantID,
+		UserID:    vt.UserID,
+		Action:    "user.password_reset",
+		Resource:  "user",
+		CreatedAt: time.Now().UTC(),
+	})
+
+	return nil
+}
+
+func generateSecureToken() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (s *Service) Store() adapter.StorageAdapter {
+	return s.store
 }
