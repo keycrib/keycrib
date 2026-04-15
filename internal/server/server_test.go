@@ -15,6 +15,7 @@ import (
 	"github.com/brandondkong/keymode/pkg/adapter"
 	"github.com/brandondkong/keymode/pkg/adapter/mock"
 	"github.com/brandondkong/keymode/pkg/auth"
+	"github.com/brandondkong/keymode/pkg/oauth"
 )
 
 const (
@@ -35,8 +36,9 @@ func setupTest(t *testing.T) *testEnv {
 
 	store := mock.New()
 	authSvc := auth.NewService(store, testJWTSecret, time.Hour)
+	oauthSvc := oauth.NewService(store, authSvc)
 	logger := slog.Default()
-	srv := New(authSvc, store, logger)
+	srv := New(authSvc, oauthSvc, store, logger)
 
 	tenant := &adapter.Tenant{
 		ID:   testTenantID,
@@ -686,6 +688,200 @@ func TestCreateRoleInvalidBody(t *testing.T) {
 	assertStatus(t, rr, http.StatusBadRequest)
 }
 
+func TestSendVerification(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		env := setupTest(t)
+		env.registerUser(t)
+		token := env.loginToken(t)
+
+		rr := env.do(t, http.MethodPost, "/v1/auth/verify/send", nil, token)
+		assertStatus(t, rr, http.StatusOK)
+	})
+
+	t.Run("already verified", func(t *testing.T) {
+		env := setupTest(t)
+		user := env.registerUser(t)
+		token := env.loginToken(t)
+
+		user.Verified = true
+		if err := env.store.UpdateUser(nil, user); err != nil {
+			t.Fatal(err)
+		}
+
+		rr := env.do(t, http.MethodPost, "/v1/auth/verify/send", nil, token)
+		assertStatus(t, rr, http.StatusConflict)
+	})
+
+	t.Run("requires auth", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodPost, "/v1/auth/verify/send", nil, "")
+		assertStatus(t, rr, http.StatusUnauthorized)
+	})
+}
+
+func TestVerifyEmailConfirm(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		env := setupTest(t)
+		user := env.registerUser(t)
+		token := env.loginToken(t)
+
+		env.do(t, http.MethodPost, "/v1/auth/verify/send", nil, token)
+
+		tokens := env.store.VerificationTokens()
+		var verifyToken string
+		for _, vt := range tokens {
+			if vt.UserID == user.ID && vt.Kind == "email_verification" {
+				verifyToken = vt.Token
+			}
+		}
+		if verifyToken == "" {
+			t.Fatal("expected verification token to be created")
+		}
+
+		body := jsonBody(t, map[string]string{"token": verifyToken})
+		rr := env.do(t, http.MethodPost, "/v1/auth/verify/confirm", body, "")
+		assertStatus(t, rr, http.StatusOK)
+
+		updated, _ := env.store.GetUserByID(nil, testTenantID, user.ID)
+		if !updated.Verified {
+			t.Error("expected user to be verified")
+		}
+	})
+
+	t.Run("invalid token", func(t *testing.T) {
+		env := setupTest(t)
+		body := jsonBody(t, map[string]string{"token": "bogus-token"})
+		rr := env.do(t, http.MethodPost, "/v1/auth/verify/confirm", body, "")
+		assertStatus(t, rr, http.StatusUnauthorized)
+	})
+
+	t.Run("invalid body", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodPost, "/v1/auth/verify/confirm", bytes.NewBufferString("{bad"), "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+}
+
+func TestPasswordResetRequest(t *testing.T) {
+	t.Run("always returns 200", func(t *testing.T) {
+		env := setupTest(t)
+		env.registerUser(t)
+
+		body := jsonBody(t, map[string]string{
+			"tenant_id": testTenantID,
+			"email":     testEmail,
+		})
+		rr := env.do(t, http.MethodPost, "/v1/auth/password/reset", body, "")
+		assertStatus(t, rr, http.StatusOK)
+	})
+
+	t.Run("nonexistent email returns 200", func(t *testing.T) {
+		env := setupTest(t)
+		body := jsonBody(t, map[string]string{
+			"tenant_id": testTenantID,
+			"email":     "nobody@example.com",
+		})
+		rr := env.do(t, http.MethodPost, "/v1/auth/password/reset", body, "")
+		assertStatus(t, rr, http.StatusOK)
+	})
+
+	t.Run("invalid body", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodPost, "/v1/auth/password/reset", bytes.NewBufferString("{bad"), "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+}
+
+func TestPasswordResetConfirm(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		env := setupTest(t)
+		user := env.registerUser(t)
+
+		body := jsonBody(t, map[string]string{
+			"tenant_id": testTenantID,
+			"email":     testEmail,
+		})
+		env.do(t, http.MethodPost, "/v1/auth/password/reset", body, "")
+
+		tokens := env.store.VerificationTokens()
+		var resetToken string
+		for _, vt := range tokens {
+			if vt.UserID == user.ID && vt.Kind == "password_reset" {
+				resetToken = vt.Token
+			}
+		}
+		if resetToken == "" {
+			t.Fatal("expected password reset token to be created")
+		}
+
+		newPassword := "newSecurePassword456!"
+		confirmBody := jsonBody(t, map[string]string{
+			"token":        resetToken,
+			"new_password": newPassword,
+		})
+		rr := env.do(t, http.MethodPost, "/v1/auth/password/confirm", confirmBody, "")
+		assertStatus(t, rr, http.StatusOK)
+
+		loginBody := jsonBody(t, map[string]string{
+			"tenant_id": testTenantID,
+			"email":     testEmail,
+			"password":  newPassword,
+		})
+		loginRR := env.do(t, http.MethodPost, "/v1/auth/login", loginBody, "")
+		assertStatus(t, loginRR, http.StatusOK)
+	})
+
+	t.Run("invalid token", func(t *testing.T) {
+		env := setupTest(t)
+		body := jsonBody(t, map[string]string{
+			"token":        "bogus-token",
+			"new_password": "whatever123!",
+		})
+		rr := env.do(t, http.MethodPost, "/v1/auth/password/confirm", body, "")
+		assertStatus(t, rr, http.StatusUnauthorized)
+	})
+
+	t.Run("invalid body", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodPost, "/v1/auth/password/confirm", bytes.NewBufferString("{bad"), "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+}
+
+func TestOAuthRedirect(t *testing.T) {
+	t.Run("missing tenant_id", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodGet, "/v1/auth/oauth/google", nil, "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+
+	t.Run("unknown provider", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodGet, "/v1/auth/oauth/fakeprovider?tenant_id="+testTenantID, nil, "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+}
+
+func TestOAuthCallback(t *testing.T) {
+	t.Run("missing code and state", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodGet, "/v1/auth/oauth/google/callback", nil, "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+
+	t.Run("missing code", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodGet, "/v1/auth/oauth/google/callback?state="+testTenantID, nil, "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+
+	t.Run("missing state", func(t *testing.T) {
+		env := setupTest(t)
+		rr := env.do(t, http.MethodGet, "/v1/auth/oauth/google/callback?code=abc123", nil, "")
+		assertStatus(t, rr, http.StatusBadRequest)
+	})
+}
+
 func TestAuthenticatedEndpointsRequireToken(t *testing.T) {
 	env := setupTest(t)
 
@@ -697,6 +893,7 @@ func TestAuthenticatedEndpointsRequireToken(t *testing.T) {
 		{http.MethodGet, "/v1/auth/me"},
 		{http.MethodPost, "/v1/auth/mfa/enroll"},
 		{http.MethodPost, "/v1/auth/mfa/confirm"},
+		{http.MethodPost, "/v1/auth/verify/send"},
 		{http.MethodGet, "/v1/tenants"},
 		{http.MethodPost, "/v1/tenants"},
 		{http.MethodGet, "/v1/tenants/any"},

@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/pquerna/otp/totp"
 
+	"github.com/brandondkong/keymode/pkg/adapter"
 	"github.com/brandondkong/keymode/pkg/adapter/mock"
 )
 
@@ -472,4 +474,261 @@ func TestVerifyMFA(t *testing.T) {
 			t.Fatalf("err = %v, want %v", err, ErrInvalidMFACode)
 		}
 	})
+}
+
+func TestLoginByUserID(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+
+		result, err := env.svc.LoginByUserID(context.Background(), testTenantID, user.ID, "127.0.0.1", "test-agent")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if result.Token == "" {
+			t.Error("token should not be empty")
+		}
+		if result.SessionID == "" {
+			t.Error("session ID should not be empty")
+		}
+		if result.User.ID != user.ID {
+			t.Errorf("user ID = %q, want %q", result.User.ID, user.ID)
+		}
+	})
+
+	t.Run("user not found returns ErrUserNotFound", func(t *testing.T) {
+		env := setup(t)
+
+		_, err := env.svc.LoginByUserID(context.Background(), testTenantID, "no-such-user", "127.0.0.1", "test-agent")
+		if err != ErrUserNotFound {
+			t.Fatalf("err = %v, want %v", err, ErrUserNotFound)
+		}
+	})
+
+	t.Run("disabled user returns ErrUserDisabled", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+		user.Disabled = true
+		_ = env.store.UpdateUser(context.Background(), user)
+
+		_, err := env.svc.LoginByUserID(context.Background(), testTenantID, user.ID, "127.0.0.1", "test-agent")
+		if err != ErrUserDisabled {
+			t.Fatalf("err = %v, want %v", err, ErrUserDisabled)
+		}
+	})
+}
+
+func TestSendVerification(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+
+		err := env.svc.SendVerification(context.Background(), testTenantID, user.ID)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("user not found returns ErrUserNotFound", func(t *testing.T) {
+		env := setup(t)
+
+		err := env.svc.SendVerification(context.Background(), testTenantID, "no-such-user")
+		if err != ErrUserNotFound {
+			t.Fatalf("err = %v, want %v", err, ErrUserNotFound)
+		}
+	})
+
+	t.Run("already verified returns ErrAlreadyVerified", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+		user.Verified = true
+		_ = env.store.UpdateUser(context.Background(), user)
+
+		err := env.svc.SendVerification(context.Background(), testTenantID, user.ID)
+		if err != ErrAlreadyVerified {
+			t.Fatalf("err = %v, want %v", err, ErrAlreadyVerified)
+		}
+	})
+}
+
+func TestVerifyEmail(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+
+		err := env.svc.SendVerification(context.Background(), testTenantID, user.ID)
+		if err != nil {
+			t.Fatalf("send verification failed: %v", err)
+		}
+
+		// Find the token created in the store
+		token := findVerificationToken(t, env.store, user.ID, "email_verification")
+
+		err = env.svc.VerifyEmail(context.Background(), token)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		updated, _ := env.store.GetUserByID(context.Background(), testTenantID, user.ID)
+		if !updated.Verified {
+			t.Error("user should be verified after VerifyEmail")
+		}
+	})
+
+	t.Run("invalid token returns ErrInvalidToken", func(t *testing.T) {
+		env := setup(t)
+
+		err := env.svc.VerifyEmail(context.Background(), "bogus-token")
+		if err != ErrInvalidToken {
+			t.Fatalf("err = %v, want %v", err, ErrInvalidToken)
+		}
+	})
+
+	t.Run("expired token returns ErrTokenExpired", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+
+		vt := &adapter.VerificationToken{
+			ID:        uuid.NewString(),
+			TenantID:  testTenantID,
+			UserID:    user.ID,
+			Kind:      "email_verification",
+			Token:     "expired-email-token",
+			ExpiresAt: time.Now().Add(-time.Hour),
+			CreatedAt: time.Now().Add(-25 * time.Hour),
+		}
+		_ = env.store.CreateVerificationToken(context.Background(), vt)
+
+		err := env.svc.VerifyEmail(context.Background(), "expired-email-token")
+		if err != ErrTokenExpired {
+			t.Fatalf("err = %v, want %v", err, ErrTokenExpired)
+		}
+	})
+}
+
+func TestRequestPasswordReset(t *testing.T) {
+	t.Run("success creates token", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+
+		err := env.svc.RequestPasswordReset(context.Background(), testTenantID, testEmail)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+		token := findVerificationToken(t, env.store, user.ID, "password_reset")
+		if token == "" {
+			t.Fatal("expected a password_reset token to be created")
+		}
+	})
+
+	t.Run("nonexistent email returns nil", func(t *testing.T) {
+		env := setup(t)
+
+		err := env.svc.RequestPasswordReset(context.Background(), testTenantID, "nobody@example.com")
+		if err != nil {
+			t.Fatalf("err = %v, want nil", err)
+		}
+	})
+}
+
+func TestConfirmPasswordReset(t *testing.T) {
+	t.Run("success changes password and invalidates sessions", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+
+		_ = loginUser(t, env)
+		_ = loginUser(t, env)
+		if env.store.SessionCount() < 2 {
+			t.Fatal("expected at least 2 sessions")
+		}
+
+		err := env.svc.RequestPasswordReset(context.Background(), testTenantID, testEmail)
+		if err != nil {
+			t.Fatalf("request reset failed: %v", err)
+		}
+
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+		token := findVerificationToken(t, env.store, user.ID, "password_reset")
+
+		newPassword := "new-super-secret-password"
+		err = env.svc.ConfirmPasswordReset(context.Background(), token, newPassword)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if env.store.SessionCount() != 0 {
+			t.Errorf("session count = %d, want 0", env.store.SessionCount())
+		}
+
+		_, err = env.svc.Login(context.Background(), testTenantID, testEmail, newPassword, "127.0.0.1", "test-agent")
+		if err != nil {
+			t.Fatalf("login with new password failed: %v", err)
+		}
+
+		_, err = env.svc.Login(context.Background(), testTenantID, testEmail, testPassword, "127.0.0.1", "test-agent")
+		if err != ErrInvalidCredentials {
+			t.Fatalf("old password: err = %v, want %v", err, ErrInvalidCredentials)
+		}
+
+		found := false
+		for _, e := range env.store.AuditLog() {
+			if e.Action == "user.password_reset" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Error("expected a user.password_reset audit entry")
+		}
+	})
+
+	t.Run("invalid token returns ErrInvalidToken", func(t *testing.T) {
+		env := setup(t)
+
+		err := env.svc.ConfirmPasswordReset(context.Background(), "bogus-token", "new-pass")
+		if err != ErrInvalidToken {
+			t.Fatalf("err = %v, want %v", err, ErrInvalidToken)
+		}
+	})
+
+	t.Run("expired token returns ErrTokenExpired", func(t *testing.T) {
+		env := setup(t)
+		registerUser(t, env)
+		user, _ := env.store.GetUserByEmail(context.Background(), testTenantID, testEmail)
+
+		vt := &adapter.VerificationToken{
+			ID:        uuid.NewString(),
+			TenantID:  testTenantID,
+			UserID:    user.ID,
+			Kind:      "password_reset",
+			Token:     "expired-reset-token",
+			ExpiresAt: time.Now().Add(-time.Hour),
+			CreatedAt: time.Now().Add(-2 * time.Hour),
+		}
+		_ = env.store.CreateVerificationToken(context.Background(), vt)
+
+		err := env.svc.ConfirmPasswordReset(context.Background(), "expired-reset-token", "new-pass")
+		if err != ErrTokenExpired {
+			t.Fatalf("err = %v, want %v", err, ErrTokenExpired)
+		}
+	})
+}
+
+func findVerificationToken(t *testing.T, store *mock.Adapter, userID, kind string) string {
+	t.Helper()
+	for _, vt := range store.VerificationTokens() {
+		if vt.UserID == userID && vt.Kind == kind {
+			return vt.Token
+		}
+	}
+	t.Fatalf("no %s token found for user %s", kind, userID)
+	return ""
 }
