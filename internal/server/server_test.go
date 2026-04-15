@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/brandondkong/keymode/pkg/adapter/mock"
 	"github.com/brandondkong/keymode/pkg/auth"
 	"github.com/brandondkong/keymode/pkg/oauth"
+	"github.com/brandondkong/keymode/pkg/ratelimit"
 )
 
 const (
@@ -37,8 +39,9 @@ func setupTest(t *testing.T) *testEnv {
 	store := mock.New()
 	authSvc := auth.NewService(store, testJWTSecret, time.Hour)
 	oauthSvc := oauth.NewService(store, authSvc)
+	limiter := ratelimit.NewManager(time.Minute)
 	logger := slog.Default()
-	srv := New(authSvc, oauthSvc, store, logger)
+	srv := New(authSvc, oauthSvc, store, limiter, logger)
 
 	tenant := &adapter.Tenant{
 		ID:   testTenantID,
@@ -880,6 +883,78 @@ func TestOAuthCallback(t *testing.T) {
 		rr := env.do(t, http.MethodGet, "/v1/auth/oauth/google/callback?code=abc123", nil, "")
 		assertStatus(t, rr, http.StatusBadRequest)
 	})
+}
+
+func TestLoginRateLimiting(t *testing.T) {
+	env := setupTest(t)
+
+	tenant := &adapter.Tenant{
+		ID:   testTenantID,
+		Name: "Test Tenant",
+		Slug: "test-tenant",
+		Settings: adapter.TenantSettings{
+			LoginRateLimit: 3,
+		},
+	}
+	if err := env.store.UpdateTenant(nil, tenant); err != nil {
+		t.Fatal(err)
+	}
+
+	loginBody := func() *bytes.Buffer {
+		return jsonBody(t, map[string]string{
+			"tenant_id": testTenantID,
+			"email":     "anyone@example.com",
+			"password":  "wrong",
+		})
+	}
+
+	for i := range 3 {
+		rr := env.do(t, http.MethodPost, "/v1/auth/login", loginBody(), "")
+		if rr.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d should not be rate limited", i+1)
+		}
+	}
+
+	rr := env.do(t, http.MethodPost, "/v1/auth/login", loginBody(), "")
+	assertStatus(t, rr, http.StatusTooManyRequests)
+}
+
+func TestRegisterRateLimiting(t *testing.T) {
+	env := setupTest(t)
+
+	tenant := &adapter.Tenant{
+		ID:   testTenantID,
+		Name: "Test Tenant",
+		Slug: "test-tenant",
+		Settings: adapter.TenantSettings{
+			RegisterRateLimit: 2,
+		},
+	}
+	if err := env.store.UpdateTenant(nil, tenant); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 2 {
+		body := jsonBody(t, map[string]string{
+			"tenant_id":    testTenantID,
+			"email":        fmt.Sprintf("user%d@example.com", i),
+			"password":     testPassword,
+			"display_name": "Test",
+		})
+		rr := env.do(t, http.MethodPost, "/v1/auth/register", body, "")
+		if rr.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d should not be rate limited", i+1)
+		}
+	}
+
+	body := jsonBody(t, map[string]string{
+		"tenant_id":    testTenantID,
+		"email":        "extra@example.com",
+		"password":     testPassword,
+		"display_name": "Test",
+	})
+	rr := env.do(t, http.MethodPost, "/v1/auth/register", body, "")
+	assertStatus(t, rr, http.StatusTooManyRequests)
 }
 
 func TestAuthenticatedEndpointsRequireToken(t *testing.T) {
