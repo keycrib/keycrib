@@ -13,7 +13,7 @@ import (
 func newTestAdapter(t *testing.T) *Adapter {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	a, err := New(dbPath)
+	a, err := New(dbPath, "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -73,7 +73,7 @@ func createTestUser(t *testing.T, a *Adapter, tenantID, userID, email string) *a
 
 func TestNew(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	a, err := New(dbPath)
+	a, err := New(dbPath, "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestNew_InvalidPath(t *testing.T) {
-	_, err := New("/nonexistent/dir/test.db")
+	_, err := New("/nonexistent/dir/test.db", "")
 	if err == nil {
 		t.Fatal("expected error for invalid path")
 	}
@@ -89,7 +89,7 @@ func TestNew_InvalidPath(t *testing.T) {
 
 func TestMigrate(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	a, err := New(dbPath)
+	a, err := New(dbPath, "")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
