@@ -12,19 +12,22 @@ import (
 	"github.com/brandondkong/keymode/internal/middleware"
 	"github.com/brandondkong/keymode/pkg/adapter"
 	"github.com/brandondkong/keymode/pkg/auth"
+	"github.com/brandondkong/keymode/pkg/oauth"
 )
 
 type Server struct {
 	router *chi.Mux
 	auth   *auth.Service
+	oauth  *oauth.Service
 	store  adapter.StorageAdapter
 	logger *slog.Logger
 }
 
-func New(authSvc *auth.Service, store adapter.StorageAdapter, logger *slog.Logger) *Server {
+func New(authSvc *auth.Service, oauthSvc *oauth.Service, store adapter.StorageAdapter, logger *slog.Logger) *Server {
 	s := &Server{
 		router: chi.NewRouter(),
 		auth:   authSvc,
+		oauth:  oauthSvc,
 		store:  store,
 		logger: logger,
 	}
@@ -54,6 +57,11 @@ func (s *Server) routes() {
 		r.Post("/auth/register", s.handleRegister)
 		r.Post("/auth/login", s.handleLogin)
 		r.Post("/auth/mfa/verify", s.handleMFAVerify)
+		r.Post("/auth/verify/confirm", s.handleVerifyEmail)
+		r.Post("/auth/password/reset", s.handlePasswordResetRequest)
+		r.Post("/auth/password/confirm", s.handlePasswordResetConfirm)
+		r.Get("/auth/oauth/{provider}", s.handleOAuthRedirect)
+		r.Get("/auth/oauth/{provider}/callback", s.handleOAuthCallback)
 
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.JWTAuth(s.auth))
@@ -62,6 +70,7 @@ func (s *Server) routes() {
 			r.Get("/auth/me", s.handleMe)
 			r.Post("/auth/mfa/enroll", s.handleMFAEnroll)
 			r.Post("/auth/mfa/confirm", s.handleMFAConfirm)
+			r.Post("/auth/verify/send", s.handleSendVerification)
 
 			r.Route("/tenants", func(r chi.Router) {
 				r.Get("/", s.handleListTenants)
@@ -420,6 +429,119 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, entries)
 }
 
+
+func (s *Server) handleSendVerification(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetClaims(r.Context())
+	if err := s.auth.SendVerification(r.Context(), claims.TenantID, claims.Subject); err != nil {
+		switch err {
+		case auth.ErrAlreadyVerified:
+			writeErr(w, http.StatusConflict, err.Error())
+		default:
+			s.logger.Error("send verification failed", "error", err)
+			writeErr(w, http.StatusInternalServerError, "failed to send verification")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "verification email sent"})
+}
+
+func (s *Server) handleVerifyEmail(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.auth.VerifyEmail(r.Context(), req.Token); err != nil {
+		switch err {
+		case auth.ErrInvalidToken:
+			writeErr(w, http.StatusUnauthorized, "invalid verification token")
+		case auth.ErrTokenExpired:
+			writeErr(w, http.StatusGone, "verification token expired")
+		default:
+			s.logger.Error("verify email failed", "error", err)
+			writeErr(w, http.StatusInternalServerError, "failed to verify email")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "email verified"})
+}
+
+func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TenantID string `json:"tenant_id"`
+		Email    string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	_ = s.auth.RequestPasswordReset(r.Context(), req.TenantID, req.Email)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "if the email exists, a reset link has been sent"})
+}
+
+func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.auth.ConfirmPasswordReset(r.Context(), req.Token, req.NewPassword); err != nil {
+		switch err {
+		case auth.ErrInvalidToken:
+			writeErr(w, http.StatusUnauthorized, "invalid reset token")
+		case auth.ErrTokenExpired:
+			writeErr(w, http.StatusGone, "reset token expired")
+		default:
+			s.logger.Error("password reset failed", "error", err)
+			writeErr(w, http.StatusInternalServerError, "failed to reset password")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "password reset successfully"})
+}
+
+func (s *Server) handleOAuthRedirect(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		writeErr(w, http.StatusBadRequest, "tenant_id query parameter is required")
+		return
+	}
+
+	state := tenantID
+	url, err := s.oauth.GetAuthURL(provider, state)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+}
+
+func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	code := r.URL.Query().Get("code")
+	tenantID := r.URL.Query().Get("state")
+
+	if code == "" || tenantID == "" {
+		writeErr(w, http.StatusBadRequest, "missing code or state")
+		return
+	}
+
+	result, err := s.oauth.HandleCallback(r.Context(), provider, code, tenantID, r.RemoteAddr, r.UserAgent())
+	if err != nil {
+		s.logger.Error("oauth callback failed", "error", err, "provider", provider)
+		writeErr(w, http.StatusInternalServerError, "oauth authentication failed")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
+}
 
 func jsonContentType(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

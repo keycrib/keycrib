@@ -19,6 +19,8 @@ import (
 	"github.com/brandondkong/keymode/internal/server"
 	"github.com/brandondkong/keymode/pkg/adapter"
 	"github.com/brandondkong/keymode/pkg/auth"
+	"github.com/brandondkong/keymode/pkg/email"
+	"github.com/brandondkong/keymode/pkg/oauth"
 )
 
 var version = "dev"
@@ -61,7 +63,27 @@ func runServe() {
 	defer store.Close()
 
 	authSvc := auth.NewService(store, cfg.JWTSecret, cfg.TokenExpiry)
-	srv := server.New(authSvc, store, logger)
+	authSvc.SetBaseURL(cfg.OAuthCallbackBaseURL)
+
+	if cfg.SMTPHost != "" {
+		authSvc.SetEmailSender(email.NewSMTPSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUsername, cfg.SMTPPassword, cfg.SMTPFrom))
+	}
+
+	oauthSvc := oauth.NewService(store, authSvc)
+	if cfg.OAuthGoogleClientID != "" {
+		oauthSvc.RegisterProvider(oauth.NewGoogleProvider(
+			cfg.OAuthGoogleClientID, cfg.OAuthGoogleClientSecret,
+			cfg.OAuthCallbackBaseURL+"/v1/auth/oauth/google/callback",
+		))
+	}
+	if cfg.OAuthGitHubClientID != "" {
+		oauthSvc.RegisterProvider(oauth.NewGitHubProvider(
+			cfg.OAuthGitHubClientID, cfg.OAuthGitHubClientSecret,
+			cfg.OAuthCallbackBaseURL+"/v1/auth/oauth/github/callback",
+		))
+	}
+
+	srv := server.New(authSvc, oauthSvc, store, logger)
 
 	if err := srv.ListenAndServe(cfg.Port); err != nil {
 		logger.Error("server exited", "error", err)
