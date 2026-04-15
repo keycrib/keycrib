@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -571,7 +572,7 @@ func jsonContentType(next http.Handler) http.Handler {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
@@ -579,7 +580,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 
 func (s *Server) tenantRateLimits(tenantID string) adapter.TenantSettings {
-	if tenant, err := s.store.GetTenantByID(nil, tenantID); err == nil {
+	if tenant, err := s.store.GetTenantByID(context.TODO(), tenantID); err == nil {
 		return tenant.Settings
 	}
 	return adapter.TenantSettings{}
