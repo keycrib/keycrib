@@ -77,6 +77,40 @@ type AuditEntry struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type OAuthConnection struct {
+	ID           string    `json:"id"`
+	TenantID     string    `json:"tenant_id"`
+	UserID       string    `json:"user_id"`
+	Provider     string    `json:"provider"`
+	ProviderUID  string    `json:"provider_uid"`
+	AccessToken  string    `json:"-"`
+	RefreshToken string    `json:"-"`
+	ExpiresAt    time.Time `json:"expires_at,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type VerificationToken struct {
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenant_id"`
+	UserID    string    `json:"user_id"`
+	Kind      string    `json:"kind"`
+	Token     string    `json:"-"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type WebAuthnCredential struct {
+	ID              string    `json:"id"`
+	TenantID        string    `json:"tenant_id"`
+	UserID          string    `json:"user_id"`
+	CredentialID    []byte    `json:"-"`
+	PublicKey       []byte    `json:"-"`
+	AttestationType string    `json:"attestation_type"`
+	SignCount       uint32    `json:"sign_count"`
+	Name            string    `json:"name"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
 type UserQuery struct {
 	TenantID string
 	Email    string
@@ -124,6 +158,24 @@ type StorageAdapter interface {
 	ListPermissions(ctx context.Context, tenantID string) ([]*Permission, error)
 	AssignPermissionToRole(ctx context.Context, tenantID, roleID, permID string) error
 	RemovePermissionFromRole(ctx context.Context, tenantID, roleID, permID string) error
+
+	// OAuth
+	CreateOAuthConnection(ctx context.Context, conn *OAuthConnection) error
+	GetOAuthConnection(ctx context.Context, tenantID, provider, providerUID string) (*OAuthConnection, error)
+	GetOAuthConnectionsByUser(ctx context.Context, tenantID, userID string) ([]*OAuthConnection, error)
+	DeleteOAuthConnection(ctx context.Context, tenantID, connectionID string) error
+
+	// Verification tokens (email verification, password reset)
+	CreateVerificationToken(ctx context.Context, token *VerificationToken) error
+	GetVerificationToken(ctx context.Context, token string) (*VerificationToken, error)
+	DeleteVerificationToken(ctx context.Context, tokenID string) error
+	DeleteVerificationTokensByUser(ctx context.Context, tenantID, userID, kind string) error
+
+	// WebAuthn
+	CreateWebAuthnCredential(ctx context.Context, cred *WebAuthnCredential) error
+	GetWebAuthnCredentialsByUser(ctx context.Context, tenantID, userID string) ([]*WebAuthnCredential, error)
+	DeleteWebAuthnCredential(ctx context.Context, tenantID, credID string) error
+	UpdateWebAuthnCredentialSignCount(ctx context.Context, tenantID, credID string, signCount uint32) error
 
 	// Audit
 	LogAudit(ctx context.Context, entry *AuditEntry) error

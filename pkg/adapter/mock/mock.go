@@ -17,8 +17,11 @@ type Adapter struct {
 	sessions        map[string]*adapter.Session
 	roles           map[string]*adapter.Role
 	permissions     map[string]*adapter.Permission
-	userRoles       map[string]map[string]bool // "tenantID:userID" -> set of roleIDs
-	rolePermissions map[string]map[string]bool // "tenantID:roleID" -> set of permIDs
+	userRoles       map[string]map[string]bool
+	rolePermissions map[string]map[string]bool
+	oauthConns      map[string]*adapter.OAuthConnection
+	verifyTokens    map[string]*adapter.VerificationToken
+	webauthnCreds   map[string]*adapter.WebAuthnCredential
 	auditLog        []*adapter.AuditEntry
 }
 
@@ -31,6 +34,9 @@ func New() *Adapter {
 		permissions:     make(map[string]*adapter.Permission),
 		userRoles:       make(map[string]map[string]bool),
 		rolePermissions: make(map[string]map[string]bool),
+		oauthConns:      make(map[string]*adapter.OAuthConnection),
+		verifyTokens:    make(map[string]*adapter.VerificationToken),
+		webauthnCreds:   make(map[string]*adapter.WebAuthnCredential),
 	}
 }
 
@@ -298,6 +304,121 @@ func (a *Adapter) RemovePermissionFromRole(_ context.Context, tenantID, roleID, 
 	return nil
 }
 
+func (a *Adapter) CreateOAuthConnection(_ context.Context, conn *adapter.OAuthConnection) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.oauthConns[conn.ID] = conn
+	return nil
+}
+
+func (a *Adapter) GetOAuthConnection(_ context.Context, tenantID, provider, providerUID string) (*adapter.OAuthConnection, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, c := range a.oauthConns {
+		if c.TenantID == tenantID && c.Provider == provider && c.ProviderUID == providerUID {
+			return c, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (a *Adapter) GetOAuthConnectionsByUser(_ context.Context, tenantID, userID string) ([]*adapter.OAuthConnection, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	var result []*adapter.OAuthConnection
+	for _, c := range a.oauthConns {
+		if c.TenantID == tenantID && c.UserID == userID {
+			result = append(result, c)
+		}
+	}
+	return result, nil
+}
+
+func (a *Adapter) DeleteOAuthConnection(_ context.Context, tenantID, connectionID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.oauthConns, connectionID)
+	return nil
+}
+
+func (a *Adapter) CreateVerificationToken(_ context.Context, t *adapter.VerificationToken) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.verifyTokens[t.Token] = t
+	return nil
+}
+
+func (a *Adapter) GetVerificationToken(_ context.Context, token string) (*adapter.VerificationToken, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	t, ok := a.verifyTokens[token]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return t, nil
+}
+
+func (a *Adapter) DeleteVerificationToken(_ context.Context, tokenID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, t := range a.verifyTokens {
+		if t.ID == tokenID {
+			delete(a.verifyTokens, k)
+			break
+		}
+	}
+	return nil
+}
+
+func (a *Adapter) DeleteVerificationTokensByUser(_ context.Context, tenantID, userID, kind string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, t := range a.verifyTokens {
+		if t.TenantID == tenantID && t.UserID == userID && t.Kind == kind {
+			delete(a.verifyTokens, k)
+		}
+	}
+	return nil
+}
+
+func (a *Adapter) CreateWebAuthnCredential(_ context.Context, cred *adapter.WebAuthnCredential) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.webauthnCreds[cred.ID] = cred
+	return nil
+}
+
+func (a *Adapter) GetWebAuthnCredentialsByUser(_ context.Context, tenantID, userID string) ([]*adapter.WebAuthnCredential, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	var result []*adapter.WebAuthnCredential
+	for _, c := range a.webauthnCreds {
+		if c.TenantID == tenantID && c.UserID == userID {
+			result = append(result, c)
+		}
+	}
+	return result, nil
+}
+
+func (a *Adapter) DeleteWebAuthnCredential(_ context.Context, tenantID, credID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.webauthnCreds, credID)
+	return nil
+}
+
+func (a *Adapter) UpdateWebAuthnCredentialSignCount(_ context.Context, tenantID, credID string, signCount uint32) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, c := range a.webauthnCreds {
+		if c.TenantID == tenantID && c.ID == credID {
+			c.SignCount = signCount
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
 func (a *Adapter) LogAudit(_ context.Context, e *adapter.AuditEntry) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -327,4 +448,14 @@ func (a *Adapter) SessionCount() int {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return len(a.sessions)
+}
+
+func (a *Adapter) VerificationTokens() []*adapter.VerificationToken {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	tokens := make([]*adapter.VerificationToken, 0, len(a.verifyTokens))
+	for _, t := range a.verifyTokens {
+		tokens = append(tokens, t)
+	}
+	return tokens
 }

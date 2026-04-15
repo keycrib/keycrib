@@ -343,6 +343,127 @@ func (a *Adapter) ListAuditEntries(ctx context.Context, tenantID string, limit, 
 	return entries, rows.Err()
 }
 
+func (a *Adapter) CreateOAuthConnection(ctx context.Context, c *adapter.OAuthConnection) error {
+	_, err := a.pool.Exec(ctx,
+		`INSERT INTO oauth_connections (id, tenant_id, user_id, provider, provider_uid, access_token, refresh_token, expires_at, created_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		c.ID, c.TenantID, c.UserID, c.Provider, c.ProviderUID, c.AccessToken, c.RefreshToken, c.ExpiresAt, c.CreatedAt,
+	)
+	return err
+}
+
+func (a *Adapter) GetOAuthConnection(ctx context.Context, tenantID, provider, providerUID string) (*adapter.OAuthConnection, error) {
+	c := &adapter.OAuthConnection{}
+	err := a.pool.QueryRow(ctx,
+		`SELECT id, tenant_id, user_id, provider, provider_uid, access_token, refresh_token, expires_at, created_at
+		 FROM oauth_connections WHERE tenant_id=$1 AND provider=$2 AND provider_uid=$3`,
+		tenantID, provider, providerUID,
+	).Scan(&c.ID, &c.TenantID, &c.UserID, &c.Provider, &c.ProviderUID, &c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (a *Adapter) GetOAuthConnectionsByUser(ctx context.Context, tenantID, userID string) ([]*adapter.OAuthConnection, error) {
+	rows, err := a.pool.Query(ctx,
+		`SELECT id, tenant_id, user_id, provider, provider_uid, access_token, refresh_token, expires_at, created_at
+		 FROM oauth_connections WHERE tenant_id=$1 AND user_id=$2`,
+		tenantID, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var conns []*adapter.OAuthConnection
+	for rows.Next() {
+		c := &adapter.OAuthConnection{}
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.UserID, &c.Provider, &c.ProviderUID, &c.AccessToken, &c.RefreshToken, &c.ExpiresAt, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		conns = append(conns, c)
+	}
+	return conns, rows.Err()
+}
+
+func (a *Adapter) DeleteOAuthConnection(ctx context.Context, tenantID, connectionID string) error {
+	_, err := a.pool.Exec(ctx, `DELETE FROM oauth_connections WHERE tenant_id=$1 AND id=$2`, tenantID, connectionID)
+	return err
+}
+
+func (a *Adapter) CreateVerificationToken(ctx context.Context, t *adapter.VerificationToken) error {
+	_, err := a.pool.Exec(ctx,
+		`INSERT INTO verification_tokens (id, tenant_id, user_id, kind, token, expires_at, created_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		t.ID, t.TenantID, t.UserID, t.Kind, t.Token, t.ExpiresAt, t.CreatedAt,
+	)
+	return err
+}
+
+func (a *Adapter) GetVerificationToken(ctx context.Context, token string) (*adapter.VerificationToken, error) {
+	t := &adapter.VerificationToken{}
+	err := a.pool.QueryRow(ctx,
+		`SELECT id, tenant_id, user_id, kind, token, expires_at, created_at
+		 FROM verification_tokens WHERE token=$1`, token,
+	).Scan(&t.ID, &t.TenantID, &t.UserID, &t.Kind, &t.Token, &t.ExpiresAt, &t.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (a *Adapter) DeleteVerificationToken(ctx context.Context, tokenID string) error {
+	_, err := a.pool.Exec(ctx, `DELETE FROM verification_tokens WHERE id=$1`, tokenID)
+	return err
+}
+
+func (a *Adapter) DeleteVerificationTokensByUser(ctx context.Context, tenantID, userID, kind string) error {
+	_, err := a.pool.Exec(ctx, `DELETE FROM verification_tokens WHERE tenant_id=$1 AND user_id=$2 AND kind=$3`, tenantID, userID, kind)
+	return err
+}
+
+func (a *Adapter) CreateWebAuthnCredential(ctx context.Context, c *adapter.WebAuthnCredential) error {
+	_, err := a.pool.Exec(ctx,
+		`INSERT INTO webauthn_credentials (id, tenant_id, user_id, credential_id, public_key, attestation_type, sign_count, name, created_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		c.ID, c.TenantID, c.UserID, c.CredentialID, c.PublicKey, c.AttestationType, c.SignCount, c.Name, c.CreatedAt,
+	)
+	return err
+}
+
+func (a *Adapter) GetWebAuthnCredentialsByUser(ctx context.Context, tenantID, userID string) ([]*adapter.WebAuthnCredential, error) {
+	rows, err := a.pool.Query(ctx,
+		`SELECT id, tenant_id, user_id, credential_id, public_key, attestation_type, sign_count, name, created_at
+		 FROM webauthn_credentials WHERE tenant_id=$1 AND user_id=$2`,
+		tenantID, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var creds []*adapter.WebAuthnCredential
+	for rows.Next() {
+		c := &adapter.WebAuthnCredential{}
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.UserID, &c.CredentialID, &c.PublicKey, &c.AttestationType, &c.SignCount, &c.Name, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		creds = append(creds, c)
+	}
+	return creds, rows.Err()
+}
+
+func (a *Adapter) DeleteWebAuthnCredential(ctx context.Context, tenantID, credID string) error {
+	_, err := a.pool.Exec(ctx, `DELETE FROM webauthn_credentials WHERE tenant_id=$1 AND id=$2`, tenantID, credID)
+	return err
+}
+
+func (a *Adapter) UpdateWebAuthnCredentialSignCount(ctx context.Context, tenantID, credID string, signCount uint32) error {
+	_, err := a.pool.Exec(ctx, `UPDATE webauthn_credentials SET sign_count=$1 WHERE tenant_id=$2 AND id=$3`, signCount, tenantID, credID)
+	return err
+}
+
 func (a *Adapter) scanUser(row pgx.Row) (*adapter.User, error) {
 	u := &adapter.User{}
 	var meta []byte
@@ -489,4 +610,40 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_audit_tenant ON audit_log (tenant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS oauth_connections (
+    id            TEXT PRIMARY KEY,
+    tenant_id     TEXT NOT NULL,
+    user_id       TEXT NOT NULL,
+    provider      TEXT NOT NULL,
+    provider_uid  TEXT NOT NULL,
+    access_token  TEXT NOT NULL DEFAULT '',
+    refresh_token TEXT NOT NULL DEFAULT '',
+    expires_at    TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_provider ON oauth_connections (tenant_id, provider, provider_uid);
+
+CREATE TABLE IF NOT EXISTS verification_tokens (
+    id         TEXT PRIMARY KEY,
+    tenant_id  TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    token      TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_verification_token ON verification_tokens (token);
+
+CREATE TABLE IF NOT EXISTS webauthn_credentials (
+    id               TEXT PRIMARY KEY,
+    tenant_id        TEXT NOT NULL,
+    user_id          TEXT NOT NULL,
+    credential_id    BYTEA NOT NULL,
+    public_key       BYTEA NOT NULL,
+    attestation_type TEXT NOT NULL DEFAULT '',
+    sign_count       INTEGER NOT NULL DEFAULT 0,
+    name             TEXT NOT NULL DEFAULT '',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `
