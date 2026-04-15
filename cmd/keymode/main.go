@@ -21,6 +21,7 @@ import (
 	"github.com/brandondkong/keymode/pkg/auth"
 	"github.com/brandondkong/keymode/pkg/email"
 	"github.com/brandondkong/keymode/pkg/oauth"
+	"github.com/brandondkong/keymode/pkg/ratelimit"
 )
 
 var version = "dev"
@@ -83,7 +84,8 @@ func runServe() {
 		))
 	}
 
-	srv := server.New(authSvc, oauthSvc, store, logger)
+	limiter := ratelimit.NewManager(time.Minute)
+	srv := server.New(authSvc, oauthSvc, store, limiter, logger)
 
 	if err := srv.ListenAndServe(cfg.Port); err != nil {
 		logger.Error("server exited", "error", err)

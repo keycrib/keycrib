@@ -13,23 +13,26 @@ import (
 	"github.com/brandondkong/keymode/pkg/adapter"
 	"github.com/brandondkong/keymode/pkg/auth"
 	"github.com/brandondkong/keymode/pkg/oauth"
+	"github.com/brandondkong/keymode/pkg/ratelimit"
 )
 
 type Server struct {
-	router *chi.Mux
-	auth   *auth.Service
-	oauth  *oauth.Service
-	store  adapter.StorageAdapter
-	logger *slog.Logger
+	router  *chi.Mux
+	auth    *auth.Service
+	oauth   *oauth.Service
+	store   adapter.StorageAdapter
+	logger  *slog.Logger
+	limiter *ratelimit.Manager
 }
 
-func New(authSvc *auth.Service, oauthSvc *oauth.Service, store adapter.StorageAdapter, logger *slog.Logger) *Server {
+func New(authSvc *auth.Service, oauthSvc *oauth.Service, store adapter.StorageAdapter, limiter *ratelimit.Manager, logger *slog.Logger) *Server {
 	s := &Server{
-		router: chi.NewRouter(),
-		auth:   authSvc,
-		oauth:  oauthSvc,
-		store:  store,
-		logger: logger,
+		router:  chi.NewRouter(),
+		auth:    authSvc,
+		oauth:   oauthSvc,
+		store:   store,
+		logger:  logger,
+		limiter: limiter,
 	}
 	s.routes()
 	return s
@@ -117,6 +120,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.checkRegisterLimit(r, req.TenantID) {
+		writeErr(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+
 	user, err := s.auth.Register(r.Context(), req.TenantID, req.Email, req.Password, req.DisplayName)
 	if err != nil {
 		switch err {
@@ -140,6 +148,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if !s.checkLoginLimit(r, req.TenantID) {
+		writeErr(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return
 	}
 
@@ -477,6 +490,12 @@ func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+
+	if !s.checkPasswordResetLimit(r, req.TenantID) {
+		writeErr(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+
 	_ = s.auth.RequestPasswordReset(r.Context(), req.TenantID, req.Email)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "if the email exists, a reset link has been sent"})
 }
@@ -557,4 +576,26 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func (s *Server) tenantRateLimits(tenantID string) adapter.TenantSettings {
+	if tenant, err := s.store.GetTenantByID(nil, tenantID); err == nil {
+		return tenant.Settings
+	}
+	return adapter.TenantSettings{}
+}
+
+func (s *Server) checkLoginLimit(r *http.Request, tenantID string) bool {
+	settings := s.tenantRateLimits(tenantID)
+	return s.limiter.AllowLogin(tenantID, r.RemoteAddr, settings.LoginRateLimit)
+}
+
+func (s *Server) checkRegisterLimit(r *http.Request, tenantID string) bool {
+	settings := s.tenantRateLimits(tenantID)
+	return s.limiter.AllowRegister(tenantID, r.RemoteAddr, settings.RegisterRateLimit)
+}
+
+func (s *Server) checkPasswordResetLimit(r *http.Request, tenantID string) bool {
+	settings := s.tenantRateLimits(tenantID)
+	return s.limiter.AllowPasswordReset(tenantID, r.RemoteAddr, settings.PasswordResetRateLimit)
 }
