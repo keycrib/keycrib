@@ -37,8 +37,6 @@ func (a *Adapter) Migrate(ctx context.Context) error {
 	return err
 }
 
-// --- Users ---
-
 func (a *Adapter) CreateUser(ctx context.Context, u *adapter.User) error {
 	meta, _ := json.Marshal(u.Metadata)
 	_, err := a.pool.Exec(ctx,
@@ -105,8 +103,6 @@ func (a *Adapter) ListUsers(ctx context.Context, q adapter.UserQuery) ([]*adapte
 	return users, rows.Err()
 }
 
-// --- Tenants ---
-
 func (a *Adapter) CreateTenant(ctx context.Context, t *adapter.Tenant) error {
 	settings, _ := json.Marshal(t.Settings)
 	meta, _ := json.Marshal(t.Metadata)
@@ -167,8 +163,6 @@ func (a *Adapter) ListTenants(ctx context.Context, limit, offset int) ([]*adapte
 	return tenants, rows.Err()
 }
 
-// --- Sessions ---
-
 func (a *Adapter) CreateSession(ctx context.Context, s *adapter.Session) error {
 	_, err := a.pool.Exec(ctx,
 		`INSERT INTO sessions (id, user_id, tenant_id, token, ip_address, user_agent, expires_at, created_at)
@@ -199,8 +193,6 @@ func (a *Adapter) DeleteUserSessions(ctx context.Context, tenantID, userID strin
 	_, err := a.pool.Exec(ctx, `DELETE FROM sessions WHERE tenant_id=$1 AND user_id=$2`, tenantID, userID)
 	return err
 }
-
-// --- Roles & Permissions ---
 
 func (a *Adapter) CreateRole(ctx context.Context, r *adapter.Role) error {
 	_, err := a.pool.Exec(ctx,
@@ -317,8 +309,6 @@ func (a *Adapter) RemovePermissionFromRole(ctx context.Context, tenantID, roleID
 	return err
 }
 
-// --- Audit ---
-
 func (a *Adapter) LogAudit(ctx context.Context, e *adapter.AuditEntry) error {
 	_, err := a.pool.Exec(ctx,
 		`INSERT INTO audit_log (id, tenant_id, user_id, action, resource, detail, ip_address, created_at)
@@ -352,8 +342,6 @@ func (a *Adapter) ListAuditEntries(ctx context.Context, tenantID string, limit, 
 	}
 	return entries, rows.Err()
 }
-
-// --- Scanners ---
 
 func (a *Adapter) scanUser(row pgx.Row) (*adapter.User, error) {
 	u := &adapter.User{}
@@ -416,8 +404,6 @@ func (a *Adapter) scanTenantRow(rows pgx.Rows) (*adapter.Tenant, error) {
 	}
 	return t, nil
 }
-
-// --- Schema ---
 
 const schema = `
 CREATE TABLE IF NOT EXISTS tenants (

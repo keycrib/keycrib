@@ -111,7 +111,6 @@ func runSeed() {
 
 	ctx := context.Background()
 
-	// Create default tenant
 	now := time.Now().UTC()
 	tenant := &adapter.Tenant{
 		ID:   uuid.NewString(),
@@ -130,7 +129,6 @@ func runSeed() {
 		os.Exit(1)
 	}
 
-	// Prompt for admin credentials
 	reader := bufio.NewReader(os.Stdin)
 
 	fmt.Print("Admin email: ")
@@ -148,7 +146,6 @@ func runSeed() {
 		password = "admin"
 	}
 
-	// Create admin user
 	authSvc := auth.NewService(store, cfg.JWTSecret, cfg.TokenExpiry)
 	user, err := authSvc.Register(ctx, tenant.ID, email, password, "Admin")
 	if err != nil {

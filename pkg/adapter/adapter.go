@@ -85,10 +85,7 @@ type UserQuery struct {
 	Offset   int
 }
 
-// StorageAdapter is the contract every database backend must implement.
-// The core auth logic depends only on this interface, never on a specific database.
 type StorageAdapter interface {
-	// Lifecycle
 	Migrate(ctx context.Context) error
 	Close() error
 

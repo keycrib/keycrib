@@ -51,18 +51,15 @@ func (s *Server) routes() {
 	s.router.Get("/health", s.handleHealth)
 
 	s.router.Route("/v1", func(r chi.Router) {
-		// Public auth endpoints
 		r.Post("/auth/register", s.handleRegister)
 		r.Post("/auth/login", s.handleLogin)
 
-		// Authenticated endpoints
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.JWTAuth(s.auth))
 
 			r.Post("/auth/logout", s.handleLogout)
 			r.Get("/auth/me", s.handleMe)
 
-			// Tenant management
 			r.Route("/tenants", func(r chi.Router) {
 				r.Get("/", s.handleListTenants)
 				r.Post("/", s.handleCreateTenant)
@@ -71,7 +68,6 @@ func (s *Server) routes() {
 				r.Delete("/{tenantID}", s.handleDeleteTenant)
 			})
 
-			// User management
 			r.Route("/users", func(r chi.Router) {
 				r.Get("/", s.handleListUsers)
 				r.Get("/{userID}", s.handleGetUser)
@@ -79,7 +75,6 @@ func (s *Server) routes() {
 				r.Delete("/{userID}", s.handleDeleteUser)
 			})
 
-			// Role management
 			r.Route("/roles", func(r chi.Router) {
 				r.Get("/", s.handleListRoles)
 				r.Post("/", s.handleCreateRole)
@@ -88,13 +83,11 @@ func (s *Server) routes() {
 				r.Delete("/{roleID}/assign/{userID}", s.handleRemoveRole)
 			})
 
-			// Audit log
 			r.Get("/audit", s.handleListAudit)
 		})
 	})
 }
 
-// --- Handlers ---
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -179,7 +172,6 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, user)
 }
 
-// Tenant handlers (stubs)
 
 func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	tenants, err := s.store.ListTenants(r.Context(), 100, 0)
@@ -238,7 +230,6 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// User handlers
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetClaims(r.Context())
@@ -288,7 +279,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// Role handlers
 
 func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetClaims(r.Context())
@@ -349,7 +339,6 @@ func (s *Server) handleRemoveRole(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "removed"})
 }
 
-// Audit handler
 
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetClaims(r.Context())
@@ -362,7 +351,6 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, entries)
 }
 
-// --- Helpers ---
 
 func jsonContentType(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
