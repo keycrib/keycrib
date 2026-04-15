@@ -53,12 +53,15 @@ func (s *Server) routes() {
 	s.router.Route("/v1", func(r chi.Router) {
 		r.Post("/auth/register", s.handleRegister)
 		r.Post("/auth/login", s.handleLogin)
+		r.Post("/auth/mfa/verify", s.handleMFAVerify)
 
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.JWTAuth(s.auth))
 
 			r.Post("/auth/logout", s.handleLogout)
 			r.Get("/auth/me", s.handleMe)
+			r.Post("/auth/mfa/enroll", s.handleMFAEnroll)
+			r.Post("/auth/mfa/confirm", s.handleMFAConfirm)
 
 			r.Route("/tenants", func(r chi.Router) {
 				r.Get("/", s.handleListTenants)
@@ -172,6 +175,72 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, user)
 }
 
+func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetClaims(r.Context())
+	enrollment, err := s.auth.EnrollTOTP(r.Context(), claims.TenantID, claims.Subject)
+	if err != nil {
+		switch err {
+		case auth.ErrMFAAlreadyEnabled:
+			writeErr(w, http.StatusConflict, err.Error())
+		default:
+			s.logger.Error("mfa enroll failed", "error", err)
+			writeErr(w, http.StatusInternalServerError, "failed to enroll mfa")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, enrollment)
+}
+
+func (s *Server) handleMFAConfirm(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetClaims(r.Context())
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if err := s.auth.ConfirmTOTP(r.Context(), claims.TenantID, claims.Subject, req.Code); err != nil {
+		switch err {
+		case auth.ErrInvalidMFACode:
+			writeErr(w, http.StatusUnauthorized, err.Error())
+		case auth.ErrMFAAlreadyEnabled:
+			writeErr(w, http.StatusConflict, err.Error())
+		default:
+			s.logger.Error("mfa confirm failed", "error", err)
+			writeErr(w, http.StatusInternalServerError, "failed to confirm mfa")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "mfa enabled"})
+}
+
+func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+		Code  string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	result, err := s.auth.VerifyMFA(r.Context(), req.Token, req.Code, r.RemoteAddr, r.UserAgent())
+	if err != nil {
+		switch err {
+		case auth.ErrInvalidToken:
+			writeErr(w, http.StatusUnauthorized, "invalid or expired mfa challenge")
+		case auth.ErrInvalidMFACode:
+			writeErr(w, http.StatusUnauthorized, err.Error())
+		default:
+			s.logger.Error("mfa verify failed", "error", err)
+			writeErr(w, http.StatusInternalServerError, "failed to verify mfa")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
 
 func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	tenants, err := s.store.ListTenants(r.Context(), 100, 0)
