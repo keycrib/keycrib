@@ -621,6 +621,71 @@ func TestAudit(t *testing.T) {
 	}
 }
 
+func TestLoginUserNotFound(t *testing.T) {
+	env := setupTest(t)
+
+	body := jsonBody(t, map[string]string{
+		"tenant_id": testTenantID,
+		"email":     "nonexistent@example.com",
+		"password":  testPassword,
+	})
+	rr := env.do(t, http.MethodPost, "/v1/auth/login", body, "")
+	assertStatus(t, rr, http.StatusUnauthorized)
+}
+
+func TestMFAConfirmInvalidBody(t *testing.T) {
+	env := setupTest(t)
+	env.registerUser(t)
+	token := env.loginToken(t)
+
+	rr := env.do(t, http.MethodPost, "/v1/auth/mfa/confirm", bytes.NewBufferString("{bad"), token)
+	assertStatus(t, rr, http.StatusBadRequest)
+}
+
+func TestMFAConfirmNotEnrolled(t *testing.T) {
+	env := setupTest(t)
+	env.registerUser(t)
+	token := env.loginToken(t)
+
+	body := jsonBody(t, map[string]string{"code": "123456"})
+	rr := env.do(t, http.MethodPost, "/v1/auth/mfa/confirm", body, token)
+	assertStatus(t, rr, http.StatusInternalServerError)
+}
+
+func TestMFAVerifyInvalidBody(t *testing.T) {
+	env := setupTest(t)
+
+	rr := env.do(t, http.MethodPost, "/v1/auth/mfa/verify", bytes.NewBufferString("{bad"), "")
+	assertStatus(t, rr, http.StatusBadRequest)
+}
+
+func TestCreateTenantInvalidBody(t *testing.T) {
+	env := setupTest(t)
+	env.registerUser(t)
+	token := env.loginToken(t)
+
+	rr := env.do(t, http.MethodPost, "/v1/tenants", bytes.NewBufferString("{bad"), token)
+	assertStatus(t, rr, http.StatusBadRequest)
+}
+
+func TestUpdateUserInvalidBody(t *testing.T) {
+	env := setupTest(t)
+	user := env.registerUser(t)
+	token := env.loginToken(t)
+
+	rr := env.do(t, http.MethodPut, "/v1/users/"+user.ID, bytes.NewBufferString("{bad"), token)
+	assertStatus(t, rr, http.StatusBadRequest)
+}
+
+func TestCreateRoleInvalidBody(t *testing.T) {
+	env := setupTest(t)
+	env.registerUser(t)
+	token := env.loginToken(t)
+
+	rr := env.do(t, http.MethodPost, "/v1/roles", bytes.NewBufferString("{bad"), token)
+	assertStatus(t, rr, http.StatusBadRequest)
+}
+
 func TestAuthenticatedEndpointsRequireToken(t *testing.T) {
 	env := setupTest(t)
 

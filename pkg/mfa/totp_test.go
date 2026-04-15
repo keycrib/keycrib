@@ -32,6 +32,14 @@ func TestGenerateTOTP(t *testing.T) {
 	if !strings.Contains(enrollment.URL, email) {
 		t.Errorf("URL missing email, got %s", enrollment.URL)
 	}
+
+	if len(enrollment.Secret) < 16 {
+		t.Errorf("secret length = %d, want >= 16", len(enrollment.Secret))
+	}
+
+	if !strings.HasPrefix(enrollment.URL, "otpauth://totp/") {
+		t.Errorf("URL should use totp type, got %s", enrollment.URL)
+	}
 }
 
 func TestValidateTOTP(t *testing.T) {

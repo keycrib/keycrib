@@ -80,6 +80,13 @@ func TestNew(t *testing.T) {
 	defer a.Close()
 }
 
+func TestNew_InvalidPath(t *testing.T) {
+	_, err := New("/nonexistent/dir/test.db")
+	if err == nil {
+		t.Fatal("expected error for invalid path")
+	}
+}
+
 func TestMigrate(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	a, err := New(dbPath)
@@ -230,6 +237,20 @@ func TestListUsers(t *testing.T) {
 	}
 }
 
+func TestListUsers_DefaultLimit(t *testing.T) {
+	a := newTestAdapter(t)
+	t1 := createTestTenant(t, a, "t1", "acme")
+	createTestUser(t, a, t1.ID, "u1", "a@acme.com")
+
+	users, err := a.ListUsers(context.Background(), adapter.UserQuery{TenantID: t1.ID, Limit: 0})
+	if err != nil {
+		t.Fatalf("ListUsers: %v", err)
+	}
+	if len(users) != 1 {
+		t.Errorf("len = %d, want 1", len(users))
+	}
+}
+
 func TestCreateTenant_GetTenantByID(t *testing.T) {
 	a := newTestAdapter(t)
 	tenant := createTestTenant(t, a, "t1", "acme")
@@ -343,6 +364,19 @@ func TestListTenants(t *testing.T) {
 	}
 }
 
+func TestListTenants_DefaultLimit(t *testing.T) {
+	a := newTestAdapter(t)
+	createTestTenant(t, a, "t1", "acme")
+
+	tenants, err := a.ListTenants(context.Background(), 0, 0)
+	if err != nil {
+		t.Fatalf("ListTenants: %v", err)
+	}
+	if len(tenants) != 1 {
+		t.Errorf("len = %d, want 1", len(tenants))
+	}
+}
+
 func TestCreateSession_GetSessionByID(t *testing.T) {
 	a := newTestAdapter(t)
 	createTestTenant(t, a, "t1", "acme")
@@ -437,6 +471,16 @@ func TestDeleteUserSessions(t *testing.T) {
 		if err != sql.ErrNoRows {
 			t.Errorf("session %s: expected sql.ErrNoRows, got %v", id, err)
 		}
+	}
+}
+
+func TestGetRoleByName_NotFound(t *testing.T) {
+	a := newTestAdapter(t)
+	createTestTenant(t, a, "t1", "acme")
+
+	_, err := a.GetRoleByName(context.Background(), "t1", "nonexistent")
+	if err != sql.ErrNoRows {
+		t.Errorf("expected sql.ErrNoRows, got %v", err)
 	}
 }
 
@@ -588,6 +632,29 @@ func TestAssignPermissionToRole_RemovePermissionFromRole(t *testing.T) {
 
 	if err := a.RemovePermissionFromRole(ctx, "t1", "r1", "p1"); err != nil {
 		t.Fatalf("RemovePermissionFromRole: %v", err)
+	}
+}
+
+func TestCreateTenant_EmptyMetadata(t *testing.T) {
+	a := newTestAdapter(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	tenant := &adapter.Tenant{
+		ID:        "t1",
+		Name:      "Bare Tenant",
+		Slug:      "bare",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := a.CreateTenant(context.Background(), tenant); err != nil {
+		t.Fatalf("CreateTenant: %v", err)
+	}
+
+	got, err := a.GetTenantByID(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("GetTenantByID: %v", err)
+	}
+	if got.Name != "Bare Tenant" {
+		t.Errorf("Name = %q, want %q", got.Name, "Bare Tenant")
 	}
 }
 

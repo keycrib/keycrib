@@ -314,6 +314,15 @@ func TestEnrollTOTP(t *testing.T) {
 			t.Fatalf("err = %v, want %v", err, ErrMFAAlreadyEnabled)
 		}
 	})
+
+	t.Run("nonexistent user returns ErrUserNotFound", func(t *testing.T) {
+		env := setup(t)
+
+		_, err := env.svc.EnrollTOTP(context.Background(), testTenantID, "no-such-user")
+		if err != ErrUserNotFound {
+			t.Fatalf("err = %v, want %v", err, ErrUserNotFound)
+		}
+	})
 }
 
 func TestConfirmTOTP(t *testing.T) {
