@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/google/uuid"
 
@@ -126,9 +130,27 @@ func runSeed() {
 		os.Exit(1)
 	}
 
+	// Prompt for admin credentials
+	reader := bufio.NewReader(os.Stdin)
+
+	fmt.Print("Admin email: ")
+	email, _ := reader.ReadString('\n')
+	email = strings.TrimSpace(email)
+	if email == "" {
+		email = "admin@keymode.local"
+	}
+
+	fmt.Print("Admin password: ")
+	passwordBytes, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Println()
+	password := strings.TrimSpace(string(passwordBytes))
+	if err != nil || password == "" {
+		password = "admin"
+	}
+
 	// Create admin user
 	authSvc := auth.NewService(store, cfg.JWTSecret, cfg.TokenExpiry)
-	user, err := authSvc.Register(ctx, tenant.ID, "admin@keymode.local", "admin", "Admin")
+	user, err := authSvc.Register(ctx, tenant.ID, email, password, "Admin")
 	if err != nil {
 		logger.Error("failed to create admin user", "error", err)
 		os.Exit(1)
