@@ -110,7 +110,7 @@ func getBool(m item, key string) bool {
 func getUint32(m item, key string) uint32 {
 	if v, ok := m[key].(*types.AttributeValueMemberN); ok {
 		var n uint32
-		fmt.Sscanf(v.Value, "%d", &n)
+		_, _ = fmt.Sscanf(v.Value, "%d", &n)
 		return n
 	}
 	return 0
@@ -140,7 +140,7 @@ func getStringSlice(m item, key string) []string {
 func getStringMap(m item, key string) map[string]string {
 	if v, ok := m[key].(*types.AttributeValueMemberS); ok && v.Value != "" {
 		var out map[string]string
-		json.Unmarshal([]byte(v.Value), &out)
+		_ = json.Unmarshal([]byte(v.Value), &out)
 		return out
 	}
 	return nil
@@ -223,23 +223,6 @@ func (a *Adapter) queryGSI1(ctx context.Context, gsi1pk, gsi1skPrefix string) ([
 		ExpressionAttributeValues: vals,
 	}
 	out, err := a.client.Query(ctx, input)
-	if err != nil {
-		return nil, err
-	}
-	return toItems(out.Items), nil
-}
-
-func (a *Adapter) queryExactSK(ctx context.Context, pk, sk string) ([]item, error) {
-	expr := "PK = :pk AND SK = :sk"
-	vals := item{
-		":pk": ss(pk),
-		":sk": ss(sk),
-	}
-	out, err := a.client.Query(ctx, &dynamodb.QueryInput{
-		TableName:                 &a.tableName,
-		KeyConditionExpression:    &expr,
-		ExpressionAttributeValues: vals,
-	})
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +395,7 @@ func parseTenant(m item) *adapter.Tenant {
 		UpdatedAt: parseTime(m, "UpdatedAt"),
 	}
 	if s := getString(m, "Settings"); s != "" {
-		json.Unmarshal([]byte(s), &t.Settings)
+		_ = json.Unmarshal([]byte(s), &t.Settings)
 	}
 	t.Metadata = getStringMap(m, "Metadata")
 	return t
